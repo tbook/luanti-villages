@@ -337,6 +337,28 @@ local function finish_site(site, outcome)
 		outcome = outcome, reason = rejected_reason, timing_ms = site.timing}
 	if outcome == "built" and site.info then
 		local info, footprints = site.info, site.footprints
+		local villages = rawget(_G, "living_villages") and living_villages.villages
+		if villages then
+			local p = info[1].pos
+			local id = ("v1:%d,%d,%d"):format(p.x, p.y, p.z)
+			local record = villages.get(id)
+			local errors = {}
+			if not record then errors[#errors + 1] = "missing record" else
+				local node = core.get_node_or_nil(record.bell)
+				if not node or node.name ~= "mcl_bells:bell" then errors[#errors + 1] = "bell mismatch" end
+				if #record.buildings ~= #info then errors[#errors + 1] = "building count mismatch" end
+				for i, b in ipairs(record.buildings) do
+					local placed = site.placed_boxes and site.placed_boxes[i]
+					if not placed or b.bounds.minp.x ~= placed.p1.x or b.bounds.minp.z ~= placed.p1.z
+							or b.bounds.maxp.x ~= placed.p2.x or b.bounds.maxp.z ~= placed.p2.z
+							or b.bounds.minp.y > placed.p1.y or b.bounds.maxp.y < placed.p2.y then
+						errors[#errors + 1] = "bounds mismatch at building " .. i
+					end
+				end
+			end
+			result.village_record = {ok = #errors == 0, errors = errors, bell = record and record.bell}
+			log("village record " .. (#errors == 0 and "OK" or table.concat(errors, "; ")))
+		end
 		local after = read_terrain(site.area)
 		local floors = floors_of(info, footprints)
 		result.center = {x = info[1].pos.x, y = info[1].pos.y, z = info[1].pos.z}
@@ -468,8 +490,12 @@ local function wrap_pipeline()
 		site.pending, site.placing_started = 0, now_ms()
 		mcl_structures.place_schematic = function(pos, schematic, rotation, replacements, force, flags, callback, pr, param)
 			site.pending = site.pending + 1
-			local function wrapped(...)
-				if callback then callback(...) end
+			site.placed_boxes = site.placed_boxes or {}
+			local index = #site.placed_boxes + 1
+			site.placed_boxes[index] = {}
+			local function wrapped(p1, p2, ...)
+				site.placed_boxes[index] = {p1 = p1, p2 = p2}
+				if callback then callback(p1, p2, ...) end
 				site.pending = site.pending - 1
 				if site.placing_returned and site.pending == 0 then
 					site.timing.place_total = now_ms() - site.placing_started

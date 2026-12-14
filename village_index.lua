@@ -37,7 +37,17 @@ local function record(settlement_info)
 		if building.name == "tavern" then entry.tavern = vector.new(building.pos) end
 	end
 	local known = load()
-	table.insert(known, entry)
+	-- Placement can be reported more than once for the same village. Keep the
+	-- existing testing index stable across those reports and across restarts.
+	local replaced = false
+	for i, previous in ipairs(known) do
+		local p = previous.center
+		if p and p.x == center.x and p.y == center.y and p.z == center.z then
+			known[i], replaced = entry, true
+			break
+		end
+	end
+	if not replaced then table.insert(known, entry) end
 	save(KEY, known)
 	core.log("action", string.format("[living_villages] village generated at %s%s",
 		core.pos_to_string(entry.center),
