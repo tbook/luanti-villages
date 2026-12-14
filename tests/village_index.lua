@@ -66,9 +66,11 @@ settlements.place_schematics({{name = "belltower", pos = vec(100, 5, 0)}, {name 
 settlements.place_schematics({{name = "belltower", pos = vec(500, 7, 0)}, {name = "tavern", pos = vec(510, 7, 4)}})
 assert(placed == 2, "the original placement still runs")
 assert(logs[1]:find("no tavern") and logs[2]:find("tavern at %(510,7,4%)"))
+settlements.place_schematics({{name = "belltower", pos = vec(100, 5, 0)}, {name = "tavern", pos = vec(110, 5, 0)}})
+assert(#stored == 2 and stored[1].tavern.x == 110, "repeat placement updates the existing village")
 
 ok, message = command.func("p", "")
-assert(ok and player_pos.x == 516 and player_pos.y == 19 and player_pos.z == 9, message)
+assert(ok and player_pos.x == 116 and player_pos.y == 17 and player_pos.z == 5, message)
 player_pos = vec(0, 0, 0)
 ok = command.func("p", "any")
 assert(ok and player_pos.x == 100 and player_pos.y == 17, "any picks the nearest village, tavern or not")

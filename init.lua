@@ -615,6 +615,12 @@ if not dofile(core.get_modpath("living_villages") .. "/loomless_house.lua").inst
 		.. "or settlements.schematic_table is missing; every small house keeps its loom")
 end
 dofile(core.get_modpath("living_villages") .. "/village_index.lua")
+do
+	local api = rawget(_G, "living_villages") or {}
+	_G.living_villages = api
+	api.villages = dofile(core.get_modpath("living_villages") .. "/village_records.lua")
+		.install(rawget(_G, "settlements"), rawget(_G, "mcl_structures"), core.get_mod_storage())
+end
 
 -- After church_site.lua: the planner reserves the church itself and replaces its wrapper.
 do

@@ -6,6 +6,9 @@ VoxeLibre's own trading, professions, and bed-ownership format, so removing it r
 game's default villager behavior. Child villagers, bed claims, and placed furniture stay in the
 world.
 
+Mod developers can query newly generated village destinations through the
+[versioned village records API](docs/village-records.md).
+
 ## Features
 
 ### Sleep and births

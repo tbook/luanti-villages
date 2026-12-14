@@ -27,6 +27,11 @@ the mods it depends on from the user mods directory. Without it the run is vanil
 run claims a free port and uses a scratch directory per checkout, so runs from several worktrees
 and a running game do not collide.
 
+With the mod loaded, each built-village result also has `village_record`: the
+probe checks the published bell against the generated node and compares every
+exclusion with the bounds reported by the actual placement callbacks (#341).
+An `ok` value of false lists the mismatches in `errors`.
+
 For a before-and-after, run `run_cases.sh` on `main` and on the branch (or without and with
 `--with-mod`) and compare the two tables. The cases are in `cases.txt`; add one there and in
 the catalog together.
