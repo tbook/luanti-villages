@@ -88,7 +88,7 @@ edge.env.scan = function(_, ignore_at, conservative)
 end
 local edge_ok = boundary.smooth(town, 0, {env = edge.env,
 	structure_boxes = {{min={x=9,y=8,z=2}, max={x=9,y=13,z=2}}},
-	is_protected = function(p) return p.x == 11 and p.y == 30 and p.z == 2 end})
+	is_protected = function(p) return p.x == 11 and p.y == 10 and p.z == 2 end})
 assert(edge_ok and cleanup_called, "structure boxes do not skip tree clearing (#334)")
 assert(type(edge_protected) == "function" and edge_protected(2, 2) and edge_protected(9, 2)
 	and edge_protected(-1, 2) == false and edge_protected(11, 2) and not edge_protected(20, 9),
@@ -96,7 +96,7 @@ assert(type(edge_protected) == "function" and edge_protected(2, 2) and edge_prot
 assert(edge.engine.get_node({x=10,y=8,z=2}).name ~= "mcl_core:dirt_with_grass",
 	"town building beside edge does not block exterior grading")
 assert(edge.engine.get_node({x=11,y=8,z=2}).name == "mcl_core:dirt_with_grass",
-	"a protected node anywhere in write envelope blocks the column")
+	"a protected node in the planned write range blocks the column")
 assert(edge.engine.get_node({x=13,y=8,z=3}).name == "mcl_core:dirt_with_grass",
 	"foreign structure margin remains protected")
 
@@ -128,6 +128,28 @@ for z = -2, 6 do for x = -2, 11 do
 end end
 local ok, stats = boundary.smooth(town, 0, {env = scene.env})
 assert(ok and stats and stats.changed > 0, "boundary grade runs through the existing column writer: " .. tostring(stats))
+
+-- Scan queries must use the proposed write range, including the margin, instead
+-- of rejecting a hillside merely because a mineshaft runs far below it.
+local function depth_case(sy, sx, sz, alter)
+	local s = setup()
+	if alter then alter(s) end
+	s.env.scan = function()
+		return {find = function(x0, z0, x1, z1, ymin, ymax)
+			if sx >= x0 and sx <= x1 and sz >= z0 and sz <= z1
+					and (not ymin or sy >= ymin) and (not ymax or sy <= ymax) then return "structure" end
+		end}
+	end
+	assert(boundary.smooth(town, 0, {env = s.env}))
+	for _, p in ipairs(s.writes) do if p.x == -1 and p.z == 2 then return true end end
+	return false
+end
+assert(depth_case(-20, -1, 2), "buried mineshaft below solid ground does not block a cut")
+assert(not depth_case(11, -1, 2), "cut clearance protects structures above the old surface")
+assert(not depth_case(8, -2, 2), "the neighboring structure margin is protected")
+assert(not depth_case(-5, -1, 2, function(s)
+	for y = -12, 7 do s.world[key(-1, y, 2)] = {name = "air"} end
+end), "support fill protects structures below the target")
 assert(#scene.cleanup == 1 and scene.cleanup[1].protected == town, "tree cleanup is batched and protects the union")
 assert(scene.world[key(2, 12, 2)].name .. ":" .. scene.world[key(2, 12, 2)].param2 == roof_before,
 	"roof and param2 inside the city stay untouched")

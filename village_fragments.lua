@@ -67,9 +67,9 @@ end
 -- Read the area once, with a single VoxelManip pass, and return a map of its
 -- structure columns: at(x, z) -> name, y of the first structure node found in
 -- the column, and find(x0, z0, x1, z1) -> name, x, y, z of one in that
--- rectangle. A column with unloaded nodes and no structure counts as a structure
--- named "unloaded" when `strict` is set, because the planner can't call it clear;
--- otherwise unloaded nodes count as no structure.
+-- rectangle, optionally limited by ymin and ymax. A column with unloaded nodes
+-- counts as a structure named "unloaded" when `strict` is set, because the
+-- planner can't call it clear; otherwise unloaded nodes count as no structure.
 function M.scan_structures(area, test, engine, strict, ignore_at)
 	engine = engine or core
 	test = test or M.structure_test(engine)
@@ -89,37 +89,34 @@ function M.scan_structures(area, test, engine, strict, ignore_at)
 	local columns, count = {}, 0
 	for z = area.minp.z, area.maxp.z do
 		for x = area.minp.x, area.maxp.x do
-			local unloaded
 			for y = area.maxp.y, area.minp.y, -1 do
 				local id = data[va:index(x, y, z)]
-				if id == engine.CONTENT_IGNORE then
-					unloaded = unloaded or y
-				elseif is_structure(id) and not (ignore_at and ignore_at(x, y, z)) then
+				if (id == engine.CONTENT_IGNORE and strict) or (id ~= engine.CONTENT_IGNORE
+						and is_structure(id) and not (ignore_at and ignore_at(x, y, z))) then
 					columns[z] = columns[z] or {}
-					columns[z][x] = {name = engine.get_name_from_content_id(id), y = y}
-					count = count + 1
-					unloaded = nil
-					break
+					if not columns[z][x] then columns[z][x] = {}; count = count + 1 end
+					local hits = columns[z][x]
+					hits[#hits + 1] = {name = id == engine.CONTENT_IGNORE and "unloaded"
+						or engine.get_name_from_content_id(id), y = y}
 				end
-			end
-			if unloaded and strict then
-				columns[z] = columns[z] or {}
-				columns[z][x] = {name = "unloaded", y = unloaded}
-				count = count + 1
 			end
 		end
 	end
 	local scan = {count = count}
 	function scan.at(x, z)
 		local hit = columns[z] and columns[z][x]
-		if hit then return hit.name, hit.y end
+		if hit then return hit[1].name, hit[1].y end
 	end
-	function scan.find(x0, z0, x1, z1)
+	function scan.find(x0, z0, x1, z1, ymin, ymax)
 		for z = z0, z1 do
 			local row = columns[z]
 			if row then
 				for x = x0, x1 do
-					if row[x] then return row[x].name, x, row[x].y, z end
+					for _, hit in ipairs(row[x] or {}) do
+						if (not ymin or hit.y >= ymin) and (not ymax or hit.y <= ymax) then
+							return hit.name, x, hit.y, z
+						end
+					end
 				end
 			end
 		end

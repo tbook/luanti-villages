@@ -164,6 +164,9 @@ assert(scan.find(-5, -5, 9, 9) == nil, "nothing in a clear rectangle")
 local fname, fx, fy, fz = scan.find(8, 8, 12, 12)
 assert(fname and fx and fy and fz, "find reports a hit in the rectangle")
 assert(scan.find(11, 10, 11, 10) == "mcl_chests:chest", "single column rectangle")
+assert(scan.find(10, 10, 10, 10, 2, 2) == "mcl_portals:portal_frame",
+	"range query finds a lower structure beneath another")
+assert(scan.find(10, 10, 10, 10, 5, 10) == nil, "range query skips structures outside its height")
 assert(scan.find(12, 10, 20, 20) == nil, "outside the rectangle")
 local filtered = fragments.scan_structures(box(-20, 0, -20, 20, 10, 20), test, e, true,
 	function(x, y, z) return x == 10 and z == 10 and y == 4 end)

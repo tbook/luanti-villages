@@ -247,7 +247,9 @@ function M.smooth(rectangles, ground_y, options, env)
 			return structure(name) or (conservative and ((groups.tree or 0) > 0 or (groups.leaves or 0) > 0))
 		end, engine, true, ignore_at)
 	end
-	local structures, scan_reason = operation(scan, area, boxes and in_structure_node or nil, boxes ~= nil)
+	local scan_area = {minp = {x = area.minp.x - 1, y = volume.minp.y, z = area.minp.z - 1},
+		maxp = {x = area.maxp.x + 1, y = volume.maxp.y, z = area.maxp.z + 1}}
+	local structures, scan_reason = operation(scan, scan_area, boxes and in_structure_node or nil, boxes ~= nil)
 	if not structures then return false, "boundary structure scan failed after tree cleanup: " .. tostring(scan_reason) end
 
 	local columns, shoreline = {}, {}
@@ -272,21 +274,10 @@ function M.smooth(rectangles, ground_y, options, env)
 		if row and row[x] ~= nil then return row[x] end
 		row = row or {}
 		excluded_columns[z] = row
-		local blocked = within(rectangles, x, z) or in_structure(x, z)
+		local blocked = within(rectangles, x, z)
 		for dz = -1, 1 do for dx = -1, 1 do
 			if shoreline[z + dz] and shoreline[z + dz][x + dx] then blocked = true end
 		end end
-		if not blocked then
-			for dz = -structure_margin, structure_margin do for dx = -structure_margin, structure_margin do
-				local nx, nz = x + dx, z + dz
-				if structures.find(nx, nz, nx, nz) then blocked = true end
-			end end
-		end
-		if boxes and not blocked then
-			for y = volume.minp.y, volume.maxp.y do
-				if options.is_protected({x = x, y = y, z = z}) then blocked = true break end
-			end
-		end
 		row[x] = blocked
 		return blocked
 	end
@@ -303,8 +294,49 @@ function M.smooth(rectangles, ground_y, options, env)
 	if not plan then return false, "boundary planning failed after tree cleanup: " .. tostring(plan_reason) end
 
 	local targets = plan.targets
+	-- Match the column writer's support, cut clearance and plant writes before
+	-- checking the structure margin. Solid ground stops support before a buried
+	-- structure, while a hollow column can require support up to 20 nodes down.
+	local safe_columns = {}
+	local function safe(x, z)
+		local row = safe_columns[z] or {}
+		safe_columns[z] = row
+		if row[x] ~= nil then return row[x] end
+		local target, was = targets.at(x, z), targets.was(x, z)
+		local column = columns[z] and columns[z][x]
+		if not target or not was or not column then row[x] = false; return false end
+		local low = target
+		for y = target - 1, target - 20, -1 do
+			local node = engine.get_node({x = x, y = y, z = z})
+			local def = engine.registered_nodes[node.name]
+			if node.name == "ignore" or (def and def.walkable and (def.liquidtype or "none") == "none"
+					and not terrain.is_growth(node.name, def)) then low = y + 1; break end
+		end
+		local high = math.max(column.y or was, was, target + 3)
+		if target < was then high = math.max(high, was + 3) end
+		for y = target + 1, target + 32 do
+			local node = engine.get_node({x = x, y = y, z = z})
+			if not terrain.is_growth(node.name, engine.registered_nodes[node.name]) then break end
+			high = math.max(high, y)
+		end
+		local blocked = false
+		for _, box in ipairs(boxes or {}) do
+			if x >= box.min.x and x <= box.max.x and z >= box.min.z and z <= box.max.z
+					and low <= box.max.y and high >= box.min.y then blocked = true end
+		end
+		for dz = -structure_margin, structure_margin do for dx = -structure_margin, structure_margin do
+			if structures.find(x + dx, z + dz, x + dx, z + dz, low, high) then blocked = true end
+		end end
+		if boxes and not blocked then
+			for y = low, high do
+				if options.is_protected({x = x, y = y, z = z}) then blocked = true; break end
+			end
+		end
+		row[x] = not blocked
+		return row[x]
+	end
 	local allowed = setmetatable({pad = function(x, z)
-		if not plan.write_mask(x, z) or excluded(x, z) then return nil end
+		if not plan.write_mask(x, z) or excluded(x, z) or not safe(x, z) then return nil end
 		local owner = plan.targets.pad(x, z)
 		return owner
 	end}, {__index = targets})
@@ -324,7 +356,7 @@ function M.smooth(rectangles, ground_y, options, env)
 	local max_movement = 0
 	for z = targets.z0, targets.z1 do for x = targets.x0, targets.x1 do
 		local target, was = targets.at(x, z), targets.was(x, z)
-		if plan.write_mask(x, z) and target and was and target ~= was and not excluded(x, z) then
+		if plan.write_mask(x, z) and target and was and target ~= was and not excluded(x, z) and safe(x, z) then
 			max_movement = math.max(max_movement, math.abs(target - was))
 		end
 	end end
