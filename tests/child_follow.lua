@@ -417,6 +417,27 @@ do
 	assert(#gopaths == 2 and gopaths[2].target.x >= 20, "the next trip starts without penalty")
 end
 
+-- A walk the follower gave up on is no success, however near its goal it stopped (an iron
+-- door 2.5 nodes short): the child backs off instead of planning and stalling again.
+setup()
+do
+	local kid = child(0, 0)
+	local adult = villager(12, 0)
+	tick(kid, 1)
+	assert(kid.state == "gowp")
+	kid.pos = {x = 9.5, y = -0.49, z = 0}
+	kid.state = "stand"
+	kid._villages_follow_failed = {reason = "stalled"}
+	adult.pos = {x = 20, y = -0.49, z = 0}
+	tick(kid, 1)
+	local st = kid._villages_child_follow
+	assert(st.failures == 1 and st.backoff_until > st.t, "a give-up near the goal backs off")
+	assert(kid._villages_hurry == nil and st.trip == nil)
+	local count = #gopaths
+	tick(kid, 3)
+	assert(#gopaths == count, "and does not plan again at once")
+end
+
 -- Near through a wall is not close: it walks round. In sight, or very close, it is.
 setup()
 do
