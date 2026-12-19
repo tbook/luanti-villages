@@ -125,4 +125,23 @@ assert(not boundary.plan(town, 0, {height_at = flat(0), radius = -1}), "negative
 assert(not boundary.plan(town, 0, {height_at = flat(0), cap = -1}), "negative cap rejected")
 assert(not boundary.volume({rect(31000, 0, 31000, 0)}, 0), "world-limit overflow declined")
 
+-- A crust under town level (#347) is a skirt column whose target never goes below its
+-- third height_at value. An untouched hole 20 nodes out pulls the crust down without it;
+-- with it the crust keeps two solid nodes (a target of 0 over an underside at -1).
+local function hole_beside_crust(crust_min)
+	return boundary.plan({rect(0, 0, 4, 4)}, 0, {height_at = function(x, z)
+		if x == -19 and z == 2 then return 3, false, crust_min end
+		if x == -20 and z == 2 then return -6 end
+		return 0
+	end})
+end
+assert(hole_beside_crust(nil).at(-19, 2) < -1, "without a minimum the solver cuts the crust below its underside")
+local bounded = assert(hole_beside_crust(0))
+assert(bounded.at(-19, 2) >= 0 and bounded.kind(-19, 2) == "skirt", "a minimum target bounds the crust")
+-- Where the crust is excluded (#209), a third value changes nothing.
+assert(boundary.plan({rect(0, 0, 4, 4)}, 0, {height_at = function(x, z)
+	if x == -19 and z == 2 then return 3, true, 0 end
+	return 0
+end}).at(-19, 2) == nil, "an overhang without a qualifying crust stays excluded")
+
 print("village_boundary: ok")

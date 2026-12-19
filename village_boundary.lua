@@ -289,6 +289,11 @@ function M.smooth(rectangles, ground_y, options, env)
 		local y, name, liquid = column.base_y, column.base_name, column.base_liquid
 		if not y then y, name, liquid = column.ground_y, column.ground_name, column.ground_liquid end
 		if not y or liquid or (name and holes.is_ice(name)) then return nil end
+		-- A thin crust over a cave that reaches below town level is graded like ground (#347).
+		-- It keeps two solid nodes at the lowest target the solver may give it.
+		if column.overhang and column.crust_bottom and column.crust_bottom <= ground_y - 1 then
+			return y, false, column.crust_bottom + 1
+		end
 		return y, column.overhang
 	end})
 	if not plan then return false, "boundary planning failed after tree cleanup: " .. tostring(plan_reason) end

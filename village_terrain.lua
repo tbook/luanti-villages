@@ -208,6 +208,7 @@ end
 --   leaves below it. nil where the column has none (a shaft, a pond bed)
 -- - overhang: true when surface_y (or base_y, where growth hides the surface) is only a thin slab over air (see OVERHANG_*), so
 --   it is not the column's ground (#209)
+-- - crust_bottom: for an overhang, the lowest solid node of that slab (#347)
 -- Returns nil and a reason if any of the area is still unloaded, because the
 -- column tops would then be wrong; emerge first. With `partial` set, a column with
 -- an unloaded node is nil in the lookup instead, and the rest is returned.
@@ -290,11 +291,13 @@ function M.heights(area, surface_materials, engine, partial)
 					thick, y = thick + 1, y - 1
 				end
 				if thick <= OVERHANG_MAX_THICKNESS then
+					local crust_bottom = y + 1 -- the lowest solid node of the run (#347)
 					local gap = 0
 					while y >= area.minp.y and data[va:index(x, y, z)] == engine.CONTENT_AIR do
 						gap, y = gap + 1, y - 1
 					end
 					column.overhang = gap >= OVERHANG_MIN_GAP
+					if column.overhang then column.crust_bottom = crust_bottom end
 				end
 			end
 			columns[z][x] = column

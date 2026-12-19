@@ -350,4 +350,93 @@ assert(real_stats.tree_removed == canopy_before - canopy_after and real_stats.tr
 assert(real_stats.written and real_stats.written.minp.x <= -3 and real_stats.written.maxp.x >= -1,
 	"the tree clearing's writes are in the boundary's envelope")
 
+-- Thin crusts over caves (#347). ground_y is 0 and the town is one rectangle at x 0..4, z 0..4.
+-- `columns` maps "x,z" to {solid = {{y0, y1}, ...}, top, overhang, crust_bottom} for the columns
+-- the case needs; every other column is plain ground at 0 with no overhang.
+local edge_town = {rect(0, 0, 4, 4)}
+local function edge_scene(columns)
+	local s = setup()
+	local function solid(x, y, z)
+		local c = columns[x .. "," .. z]
+		for _, run in ipairs(c and c.solid or {{-60, 0}}) do
+			if y >= run[1] and y <= run[2] then return true end
+		end
+		return false
+	end
+	s.engine.get_node = function(pos)
+		local v = s.world[key(pos.x, pos.y, pos.z)]
+		if v then return {name = v.name, param2 = v.param2 or 0} end
+		return {name = solid(pos.x, pos.y, pos.z) and "mcl_core:dirt" or "air", param2 = 0}
+	end
+	s.env.heights = function()
+		return function(x, z)
+			local c = columns[x .. "," .. z]
+			if not c then return {y = 0, base_y = 0, base_name = "mcl_core:dirt"} end
+			return {y = c.top, base_y = c.top, base_name = "mcl_core:dirt", overhang = c.overhang,
+				crust_bottom = c.crust_bottom}
+		end
+	end
+	s.env.scan = function() return {find = function() end} end
+	return s
+end
+local function top_of(s, x, z)
+	for y = 12, -10, -1 do
+		if s.engine.get_node({x = x, y = y, z = z}).name ~= "air" then return y end
+	end
+end
+local function solid_between(s, x, z, y0, y1)
+	local n = 0
+	for y = y0, y1 do if s.engine.get_node({x = x, y = y, z = z}).name ~= "air" then n = n + 1 end end
+	return n
+end
+local function writes_at(s, x, z)
+	local n = 0
+	for _, p in ipairs(s.writes) do if p.x == x and p.z == z then n = n + 1 end end
+	return n
+end
+local function cave_air(s, x, z, y0, y1)
+	for y = y0, y1 do
+		if s.engine.get_node({x = x, y = y, z = z}).name ~= "air" then return false end
+	end
+	return true
+end
+
+-- A crust at x -19 (inside the radius of 20) with its underside at -1, one below ground_y,
+-- over a 4-node cave at -5..-2. It is graded: its top meets the plain ground beside it
+-- in steps of at most one, and two solid nodes stay over the cave.
+local graded = edge_scene({["-19,2"] = {solid = {{-60, -6}, {-1, 3}}, top = 3, overhang = true, crust_bottom = -1}})
+local graded_ok = boundary.smooth(edge_town, 0, {env = graded.env})
+assert(graded_ok, "crust over a cave at the edge is graded")
+local crust_top = top_of(graded, -19, 2)
+assert(crust_top <= 1 and crust_top >= 0, "crust is graded to ground level, got " .. tostring(crust_top))
+assert(math.abs(crust_top - top_of(graded, -18, 2)) <= 1 and math.abs(crust_top - top_of(graded, -19, 1)) <= 1,
+	"crust steps are at most one")
+assert(solid_between(graded, -19, 2, -1, crust_top) >= 2, "two solid nodes remain over the cave")
+assert(cave_air(graded, -19, 2, -5, -2), "the cave under the crust is untouched")
+
+-- The same crust with a plain neighbour that is an untouched hole 20 nodes out (fixed, outside
+-- the radius): the solver would cut the crust through its underside; it keeps two solid nodes.
+local floored = edge_scene({
+	["-19,2"] = {solid = {{-60, -6}, {-1, 3}}, top = 3, overhang = true, crust_bottom = -1},
+	["-20,2"] = {solid = {{-60, -6}}, top = -6},
+})
+assert(boundary.smooth(edge_town, 0, {env = floored.env}))
+assert(top_of(floored, -19, 2) >= 0 and solid_between(floored, -19, 2, -1, top_of(floored, -19, 2)) >= 2,
+	"a crust next to a deep untouched hole keeps two solid nodes, top " .. tostring(top_of(floored, -19, 2)))
+assert(cave_air(floored, -19, 2, -5, -2), "the cave under the crust stays open when the hole pulls the solver down")
+
+-- Threshold (#347): the same crust with its underside at ground_y (0) is excluded as before.
+local at_ground = edge_scene({["-1,2"] = {solid = {{-60, -5}, {0, 3}}, top = 3, overhang = true, crust_bottom = 0}})
+assert(boundary.smooth(edge_town, 0, {env = at_ground.env}))
+assert(writes_at(at_ground, -1, 2) == 0 and top_of(at_ground, -1, 2) == 3,
+	"an underside at ground_y is not graded")
+
+-- A #209 slab well above town level (solid 10..12 over air 1..9) stays untouched, and no
+-- pillar or ramp is built towards it.
+local slab = edge_scene({["-1,2"] = {solid = {{-60, 0}, {10, 12}}, top = 12, overhang = true, crust_bottom = 10}})
+assert(boundary.smooth(edge_town, 0, {env = slab.env}))
+assert(top_of(slab, -1, 2) == 12 and cave_air(slab, -1, 2, 1, 9), "the high slab is untouched")
+assert(writes_at(slab, -1, 2) == 0 and writes_at(slab, -2, 2) == 0 and writes_at(slab, -1, 1) == 0,
+	"no pillar or ramp is built towards the high slab")
+
 print("village_boundary_writer: ok")
