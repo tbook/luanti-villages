@@ -308,4 +308,30 @@ end
 assert(climbs(nil), "legs climb a step with no height limit")
 assert(not climbs(0), "an anchor's max_y keeps legs on the level")
 
+-- An anchor's run_chance makes that share of legs run (children, #92).
+do
+	local function runs(chance)
+		local count = 0
+		math.randomseed(4)
+		for _ = 1, 100 do
+			reset()
+			local self = villager(0, 0, 0)
+			self.run_velocity = 2.4
+			self._villages_wander_anchor = {pos = {x = 0, y = -1, z = 0}, radius = 6, run_chance = chance}
+			step(self)
+			if self._villages_wander.run then
+				count = count + 1
+				assert(self.velocity == 2.4 and self.animation == "run", "a running leg uses run speed and animation")
+			else
+				assert(self.velocity == 1.2 and self.animation == "walk", "other legs walk")
+			end
+		end
+		return count
+	end
+	assert(runs(nil) == 0 and runs(0) == 0, "no run_chance, no running")
+	assert(runs(1) == 100, "run_chance 1 always runs")
+	local some = runs(0.5)
+	assert(some > 25 and some < 75, "about half the legs run at 0.5")
+end
+
 print("wander tests passed")
