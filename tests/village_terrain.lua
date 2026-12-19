@@ -211,6 +211,10 @@ assert(over(16, 0).surface_y == 14 and not over(16, 0).overhang, "a gap of 3 is 
 assert(over(17, 0).overhang, "air to the bottom of the area counts")
 assert(not over(19, 0).overhang, "ordinary ground")
 assert(not over(14, 1).overhang, "the neighbouring row is ordinary ground")
+-- The crust's lowest solid node (#347): the underside of the slab, not the air below it.
+assert(over(14, 0).crust_bottom == 15, "2 thick slab: underside at 15")
+assert(over(18, 0).crust_bottom == 10, "6 thick slab: underside at 10")
+assert(over(15, 0).crust_bottom == nil and over(19, 0).crust_bottom == nil, "ground has no crust")
 -- Growth on a slab does not hide the surface or the overhang (#209 with #224).
 put(14, 15, 15, "mcl_core:dirt"); put(14, 17, 19, "mcl_bamboo:bamboo")
 over = assert(terrain.heights({minp = vec(14, 0, 0), maxp = vec(19, 20, 1)}, surface))

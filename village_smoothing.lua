@@ -287,7 +287,8 @@ M.spread = spread -- for the tests
 -- a column like that, outside every footprint, is left as nature made it, because
 -- cutting it by the cap and filling under it builds a dirt wall under the slab
 -- (in a yard too: the cap keeps the yard far above its pad). A footprint column
--- is set as ever. Returns
+-- is set as ever. A third value, if given, is the lowest target a skirt column may
+-- take (#347, the boundary's crust keeps two solid nodes). Returns
 --   {x0, z0, x1, z1 = the box of columns considered,
 --    at(x, z) = target height or nil, was(x, z) = terrain height or nil,
 --    pad(x, z) = index of the pad it belongs to, kind(x, z) = "footprint",
@@ -316,7 +317,7 @@ function M.targets(pads, height_at, config, protected, preference)
 	local was, goal, low, high, free, owner, kind = {}, {}, {}, {}, {}, {}, {}
 	for z = bz0, bz1 do
 		for x = bx0, bx1 do
-			local t, overhang = height_at(x, z)
+			local t, overhang, min_y = height_at(x, z)
 			local is_protected = false
 			for _, rect in ipairs(protected or {}) do
 				local margin = rect.margin or 0
@@ -360,6 +361,7 @@ function M.targets(pads, height_at, config, protected, preference)
 						kind[i], goal[i], free[i] = "skirt", t, true
 					end
 					low[i], high[i] = t - config.cap, t + config.cap
+					if min_y then low[i] = math.min(high[i], math.max(low[i], min_y)) end
 				else
 					goal[i], free[i] = t, false
 				end
