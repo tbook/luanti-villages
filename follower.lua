@@ -391,7 +391,7 @@ local function follow(self, dtime)
 		self:set_animation("stand")
 		return
 	end
-	local hurry = (self.order == "sleep" or #(self.waypoints or {}) > 15) and self.run_velocity or self.walk_velocity
+	local hurry = (self.order == "sleep" or self._villages_hurry or #(self.waypoints or {}) > 15) and self.run_velocity or self.walk_velocity
 	self:set_velocity(hurry)
 	self:set_animation(hurry <= self.walk_velocity and "walk" or "run")
 	rise_step(self, f, pos, current.pos, dx, dz)

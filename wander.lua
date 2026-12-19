@@ -12,7 +12,8 @@
 -- leg stops where the next step would take it farther out. One already outside
 -- the radius is not held to it and its legs lead back in. An anchor with max_y
 -- also keeps the legs from climbing above that level (the well's rim, #11); a
--- villager already higher is not held to it.
+-- villager already higher is not held to it. An anchor with run_chance makes that
+-- share of legs run (children following an adult, #92).
 local core = minetest
 local common = dofile(core.get_modpath("living_villages") .. "/common.lua")
 
@@ -108,9 +109,10 @@ local function plan_leg(self, pos)
 		if length >= wanted then break end
 	end
 	if best_length < LEG_MIN then return false end
+	local run = anchor and anchor.run_chance and self.run_velocity and math.random() < anchor.run_chance
 	return {
-		target = best_target, elapsed = 0,
-		limit = STALL_SECONDS + 3 * best_length / (self.walk_velocity or 1),
+		target = best_target, elapsed = 0, run = run or nil,
+		limit = STALL_SECONDS + 3 * best_length / ((run and self.run_velocity) or self.walk_velocity or 1),
 		progress_pos = vector.new(pos), progress_elapsed = 0,
 	}
 end
@@ -142,8 +144,8 @@ local function drive(self, leg, pos, dtime)
 		self:set_velocity(0)
 		self:set_animation("stand")
 	else
-		self:set_velocity(self.walk_velocity)
-		self:set_animation("walk")
+		self:set_velocity(leg.run and self.run_velocity or self.walk_velocity)
+		self:set_animation(leg.run and "run" or "walk")
 	end
 	return true
 end

@@ -20,6 +20,16 @@ Mod developers can query newly generated village destinations through the
 - Breeding with food also needs a free bed, but doesn't wait for the birth timer.
 - Beds owned by players don't count. Spawn eggs and curing zombie villagers work as before.
 
+### Children
+
+- From waking until bedtime a child follows an adult villager about: it runs over when it is
+  more than a few nodes away, then wanders around the adult without sticking to it. This
+  holds everywhere, at work, the well, the bell, the market, church and tavern, but a child
+  only tags along and takes no seat, meal, job or stall. Every minute or two it picks an adult
+  again, preferring a different one. With no adult in reach it wanders near its bed, and out
+  of doors first if it is indoors. At bedtime it goes to its own bed. Setting:
+  `living_villages_child_follow`.
+
 ### Fishermen
 
 - An unemployed villager that has a bed but can't reach a workstation becomes a fisherman

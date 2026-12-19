@@ -614,6 +614,20 @@ local function cell_status(pos)
 	return pos_string(cell) .. (standable and " standable: " or " NOT standable: ") .. text
 end
 
+-- Children tag along after an adult (child_follow.lua, #92).
+local function follow_status(villager, pos)
+	if not villager.child then return "n/a (adult)" end
+	local st = villager._villages_child_follow
+	if not st then return "no" end
+	local adult = st.adult
+	local adult_pos = adult and adult.object and adult.object:get_pos()
+	local what = adult_pos and ("adult " .. tostring(adult._id) .. " " .. pos_string(adult_pos)
+		.. string.format(", %.1f away", distance(pos, adult_pos) or 0)) or "no adult (about its bed)"
+	if st.trip then what = what .. "; trip to " .. pos_string(st.trip.goal) .. " (" .. st.trip.kind .. ")" end
+	if (st.backoff_until or 0) > (st.t or 0) then what = what .. string.format("; backing off %.0f s", st.backoff_until - st.t) end
+	return what
+end
+
 local function show(player, villager)
 	local bed_ok = bed_status(villager) == "valid claim"
 	local job_ok = status_of_claim(villager._jobsite, villager._id, "jobsite") == "valid claim"
@@ -629,6 +643,7 @@ local function show(player, villager)
 		"Profession: " .. profession .. "    Age: " .. age,
 		"State: " .. (villager.state or "none") .. "    Order: " .. (villager.order or "none"),
 		"Sleep pose: " .. (villager._villages_sleeping and "yes" or "no"),
+		"Following: " .. follow_status(villager, pos),
 		"Position: " .. pos_string(pos),
 		"Visual: " .. visual_status(villager),
 		"",

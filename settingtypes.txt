@@ -86,3 +86,7 @@ living_villages_player_meals (Players are served a meal at tavern tables) bool t
 # Idle villagers standing near each other sometimes stop and face one another in
 # twos and threes for a few seconds, as if talking (#242). Atmosphere only.
 living_villages_conversation (Villagers converse) bool true
+
+# From waking until bedtime, children follow an adult villager about, running to catch
+# up and wandering near it (#92). Off leaves children wandering by their beds.
+living_villages_child_follow (Children follow adults) bool true

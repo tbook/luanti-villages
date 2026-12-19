@@ -589,6 +589,8 @@ core.register_on_mods_loaded(function()
 	dofile(core.get_modpath("living_villages") .. "/bell_hangout.lua").install(def, bell)
 	-- After the well and bell, which it only reads; before wander.lua, whose legs it stops.
 	dofile(core.get_modpath("living_villages") .. "/conversation.lua").install(def)
+	-- Children tag along after adults (#92): sets the anchor wander.lua keeps legs within.
+	dofile(core.get_modpath("living_villages") .. "/child_follow.lua").install(def)
 	-- Outermost, so it sees "walk" after everything else has had its say.
 	dofile(core.get_modpath("living_villages") .. "/wander.lua")(def)
 	dofile(core.get_modpath("living_villages") .. "/diagnostic.lua")(def, flock, navigation_api)
