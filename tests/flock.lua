@@ -5,6 +5,7 @@ local nodes, metas = {}, {}
 local settings = {}
 local players = {{pos = {x = 0, y = 0, z = 0}}}
 local objects = {}
+local unloaded = {}
 local function key(pos) return pos.x .. "," .. pos.y .. "," .. pos.z end
 local function parse(k)
 	local x, y, z = k:match("(-?%d+),(-?%d+),(-?%d+)")
@@ -39,7 +40,10 @@ minetest = {
 	},
 	log = function() end,
 	pos_to_string = function(p) return "(" .. p.x .. "," .. p.y .. "," .. p.z .. ")" end,
-	get_node_or_nil = function(pos) return {name = nodes[key(pos)] or "air"} end,
+	get_node_or_nil = function(pos)
+		if unloaded[key(pos)] then return nil end
+		return {name = nodes[key(pos)] or "air"}
+	end,
 	get_meta = function(pos)
 		return {get_string = function(_, field) return (metas[key(pos)] or {})[field] or "" end}
 	end,
@@ -83,7 +87,7 @@ local common = dofile("common.lua")
 common.activity_override = flock.activity_override
 
 local function reset()
-	nodes, metas, objects = {}, {}, {}
+	nodes, metas, objects, unloaded = {}, {}, {}, {}
 	for k in pairs(flock.registry) do flock.registry[k] = nil end
 	for x = -70, 70 do
 		for z = -70, 70 do nodes[key({x = x, y = -1, z = z})] = "mcl_core:stone" end
@@ -93,11 +97,13 @@ end
 -- A sheep entity with the parts of mcl_mobs' mob class that flock.lua uses.
 local function make_sheep(x, z)
 	local pos = {x = x, y = -0.49, z = z}
-	local ent = {name = "mobs_mc:sheep", state = "stand", walk_velocity = 1, run_velocity = 2}
+	local ent = {name = "mobs_mc:sheep", state = "stand", walk_velocity = 1, run_velocity = 2,
+		owner = "", nametag = "", persistent = false} -- mcl_mobs defaults
 	local obj = {removed = false}
 	obj.get_pos = function() if obj.removed then return nil end return pos end
 	obj.set_pos = function(_, p) pos.x, pos.y, pos.z = p.x, p.y, p.z end
 	obj.get_luaentity = function() return ent end
+	obj.remove = function() obj.removed = true end
 	ent.object = obj
 	ent.pos = pos
 	ent.velocity = 0
@@ -512,22 +518,18 @@ tick(f, 10)
 assert(#gopaths == walks, "it lingers before the next stop")
 tick(f, 41)
 assert(#gopaths == walks + 1 and f._villages_wander_anchor == nil, "then goes to another")
--- On an ordinary workday it returns to the loom every four minutes, then resumes the pasture walk.
+-- On an ordinary workday it does not return to the loom for a rest: it stays out grazing.
 f.state = "stand"
-tick(f, 190)
-assert(flock.sessions[f].herd.phase == "loom" and activity_of(f) ~= "herd",
-	"after four minutes vanilla takes it back to the loom")
-f.pos.x, f.pos.z, f.state = f._jobsite.x, f._jobsite.z, "stand"
-tick(f, 10)
-assert(flock.sessions[f].herd.phase == "loom", "it rests at the loom for a minute")
-tick(f, 50)
-assert(activity_of(f) == "herd" and flock.sessions[f].herd.phase == "out", "then resumes the pasture walk")
--- A periodic loom walk that cannot arrive times out rather than holding the herd at the loom.
+tick(f, 400)
+assert(flock.sessions[f].herd.phase == "out" and activity_of(f) == "herd", "no routine loom visits")
+-- A loom rest after route failures that cannot arrive times out rather than holding the herd there.
+local rest = flock.sessions[f].herd
+rest.phase, rest.since = "loom", flock.sessions[f].clock
 f.pos.x, f.pos.z = f._jobsite.x + 20, f._jobsite.z
-tick(f, 240)
-assert(flock.sessions[f].herd.phase == "loom", "the next periodic return begins")
-tick(f, 180)
-assert(flock.sessions[f].herd.phase == "out", "an unreachable loom does not stall grazing")
+tick(f, 100)
+assert(rest.phase == "loom", "an unreachable loom is waited for a while")
+tick(f, 100)
+assert(rest.phase == "out", "an unreachable loom does not stall grazing")
 -- The flock does not follow it there.
 for _, ent in ipairs(flock_of(f)) do ent.pos.x = 30 end
 tick(f, 3)
@@ -895,5 +897,204 @@ time = 19000 / 24000
 tick(rover, 2)
 assert(flock.sessions[rover].herd == nil and rover._villages_goto_route.market_token == other_token
 	and rover.state == "gowp", "ending a herd leaves an unrelated replacement route alone")
+
+-- 17. A pasture beyond a town (#349): paved-about greens near the bell used to use up the
+-- 256-candidate budget before the search reached open country.
+settings.living_villages_flock_range = "60"
+rover = fresh()
+for x = -70, 70 do
+	for z = -70, 70 do
+		if flat({x = x, z = z}, center) <= 45 and x % 8 == 0 then nodes[key({x = x, y = -1, z = z})] = "mcl_core:grass_path" end
+	end
+end
+target = next_stop(rover)
+assert(flock.sessions[rover].herd.field_stop, "a pasture beyond the town is found")
+assert(flat(target, center) > 45 and flat(target, center) <= 75, "past the paved greens: " .. flat(target, center))
+
+-- From one pasture stop the short hop to the next is searched in full: the only clear ground
+-- about it, a single cell's worth, is found.
+settings.living_villages_flock_range = "60"
+rover = fresh()
+local first = next_stop(rover)
+rover.pos.x, rover.pos.z, rover.state = first.x, first.z, "stand"
+local out = flat(first, center)
+local pocket = {x = math.floor(first.x + (first.x - center.x) / out * 10 + 0.5),
+	z = math.floor(first.z + (first.z - center.z) / out * 10 + 0.5)}
+for x = first.x - 20, first.x + 20 do
+	for z = first.z - 20, first.z + 20 do
+		-- Scattered paths spoil the grass all round; a paved ring leaves the pocket one good cell.
+		local off = math.max(math.abs(x - pocket.x), math.abs(z - pocket.z))
+		if off == 6 or off > 6 and x % 4 == 0 and z % 4 == 0 then
+			nodes[key({x = x, y = -1, z = z})] = "mcl_core:grass_path"
+		end
+	end
+end
+now = now + 120 -- the pasture cache has expired
+target = next_stop(rover)
+assert(flock.sessions[rover].herd.field_stop and target.x == pocket.x and target.z == pocket.z,
+	"the only pasture a short hop away is found")
+
+-- A field stop may be higher than 2 above the bell, but not without limit.
+local function hill(height)
+	rover = fresh()
+	local floor = {}
+	for k in pairs(nodes) do
+		local p = parse(k)
+		if p.y == -1 and flat(p, center) >= 14 then floor[#floor + 1] = p end
+	end
+	for _, p in ipairs(floor) do
+		do
+			nodes[key(p)] = "mcl_core:stone"
+			nodes[key({x = p.x, y = height - 1, z = p.z})] = "mcl_core:dirt_with_grass"
+			for y = 0, height - 2 do nodes[key({x = p.x, y = y, z = p.z})] = "mcl_core:dirt" end
+		end
+	end
+	return next_stop(rover)
+end
+target = hill(5)
+assert(flock.sessions[rover].herd.field_stop and target.y == 5, "a pasture 5 above the bell is used")
+target = hill(12)
+assert(not flock.sessions[rover].herd.field_stop, "a pasture 12 above the bell is not")
+settings.living_villages_flock_range = nil
+flock.tune.field = false
+
+-- 18. Sheep removed with their shepherd (#349).
+local function far_players() players[1].pos = {x = 500, y = 0, z = 0} end
+local function near_players() players[1].pos = {x = 0, y = 0, z = 0} end
+local function marked(s, n)
+	for i = 1, n or 3 do
+		local ent = make_sheep(1 + i, 1)
+		ent._villages_shepherd = s._id
+	end
+	s._villages_flock_total = n or 3
+	s._villages_flock_day, s._villages_flock_made = day, 5
+end
+local function alive_count()
+	local n = 0
+	for _, obj in ipairs(objects) do if not obj.removed then n = n + 1 end end
+	return n
+end
+time = 6000 / 24000; day = 5
+
+-- A dead shepherd: sheep nobody sees go at once; seen ones are marked, left alone by the
+-- flock, and go when the last player leaves, even from a fresh load.
+reset(); near_players()
+local mourner = shepherd(0, 0)
+marked(mourner)
+tick(mourner, 12)
+villager_def.on_die(mourner, mourner.pos, nil)
+assert(alive_count() == 3, "a seen sheep is not removed")
+for _, obj in ipairs(objects) do
+	local ent = obj:get_luaentity()
+	assert(ent._villages_remove and ent._villages_shepherd == nil and not flock.states[ent], "marked, and no longer flock")
+end
+step_sheep(30)
+assert(alive_count() == 3, "still seen, still there")
+far_players()
+step_sheep(5)
+assert(alive_count() == 0, "removed once unseen")
+reset(); far_players()
+local ghost = make_sheep(3, 3)
+ghost._villages_remove = true -- as loaded from staticdata
+step_sheep(15)
+assert(ghost.object.removed, "the mark survives a save and load")
+-- The dead shepherd's loaded sheep go straight away when unseen.
+reset(); far_players()
+mourner = shepherd(0, 0)
+marked(mourner)
+tick(mourner, 12)
+villager_def.on_die(mourner, mourner.pos, nil)
+assert(alive_count() == 0, "unseen sheep go with the shepherd")
+-- Unmarked sheep are never touched, nor claimed ones.
+reset(); far_players()
+local stray, named, owned = make_sheep(2, 2), make_sheep(3, 3), make_sheep(4, 4)
+named._villages_shepherd, named.nametag = "x", "Dolly"
+owned._villages_shepherd, owned.tamed = "x", true
+local keeper = shepherd(0, 0, {_id = "x"})
+keeper._villages_flock_total = 2
+local bred, bought = make_sheep(5, 5), make_sheep(6, 6)
+bred._villages_shepherd, bred.persistent = "x", true
+bought._villages_shepherd, bought.owner = "x", "someone"
+metas[key(keeper._jobsite)] = {villager = "other"}
+tick(keeper, flock.GRACE + 5)
+assert(not stray.object.removed and not stray._villages_remove, "a sheep with no mark is left")
+assert(not named.object.removed and not owned.object.removed, "named and tamed sheep are only released")
+assert(named._villages_shepherd == nil and owned._villages_shepherd == nil and not named._villages_remove)
+assert(not bred.object.removed and not bought.object.removed and not bred._villages_remove
+	and not bought._villages_remove, "bred and owned sheep are only released")
+-- A sheep pending removal that a player claims meanwhile has its mark cleared and stays.
+near_players()
+local pending = make_sheep(3, 3)
+pending._villages_remove = true
+pending.nametag = "Wooly"
+far_players()
+step_sheep(15)
+assert(not pending.object.removed and not pending._villages_remove, "a claimed pending sheep survives")
+-- A lowered flock size drops the extras, and a lost loom the rest after the grace period.
+reset(); far_players()
+local sized = shepherd(0, 0)
+marked(sized, 5)
+settings.living_villages_flock_size = "3"
+tick(sized, 12)
+assert(alive_count() == 3 and sized._villages_flock_total == 3, "the extras are removed, and not recorded")
+settings.living_villages_flock_size = nil
+metas[key(sized._jobsite)] = {villager = "other"}
+tick(sized, flock.GRACE - 5)
+assert(alive_count() == 3, "a lost claim is waited out")
+tick(sized, 10)
+assert(alive_count() == 0 and sized._villages_flock_total == nil, "a lost loom removes the flock")
+-- An unloaded loom is unknown, not lost: the flock stays, however long, and the grace clock
+-- does not run; a loaded loom held by someone else still counts.
+reset(); far_players()
+local waiting = shepherd(0, 0)
+marked(waiting)
+tick(waiting, 2)
+unloaded[key(waiting._jobsite)] = true
+tick(waiting, flock.GRACE * 3)
+assert(alive_count() == 3 and waiting._villages_flock_total == 3, "an unloaded loom keeps the flock")
+unloaded[key(waiting._jobsite)] = nil
+metas[key(waiting._jobsite)] = {villager = "other"}
+tick(waiting, flock.GRACE - 5)
+assert(alive_count() == 3, "the grace clock starts only when the loom is seen lost")
+tick(waiting, 10)
+assert(alive_count() == 0, "a loaded loom that is not its own releases the flock")
+-- A villager that is no longer a shepherd when it loads still lets its flock go; others are unaffected.
+reset(); far_players()
+local retired = shepherd(0, 0, {_profession = "farmer"})
+marked(retired)
+tick(retired, flock.GRACE - 5)
+assert(alive_count() == 3, "waits out the grace period")
+tick(retired, 10)
+assert(alive_count() == 0 and retired._villages_flock_total == nil, "a former shepherd releases its flock")
+local bystander = make_sheep(5, 5)
+bystander._villages_shepherd = "someone"
+local farmer, kid = shepherd(0, 0, {_profession = "farmer"}), shepherd(0, 0, {child = true})
+tick(farmer, 60); tick(kid, 60)
+assert(flock.sessions[farmer] == nil and kid._villages_flock_total == nil and not bystander.object.removed,
+	"a villager with no flock record is unaffected")
+near_players()
+
+-- 19. The only pasture in the farthest ring is reached within the time limit at the default range.
+flock.tune.field = true
+rover = fresh()
+do
+	local ground = {}
+	for k in pairs(nodes) do
+		local p = parse(k)
+		if p.y == -1 then ground[#ground + 1] = p end
+	end
+	for _, p in ipairs(ground) do
+		local grass = p.x >= 50 and p.x <= 64 and p.z >= -7 and p.z <= 7
+		nodes[key(p)] = grass and "mcl_core:dirt_with_grass" or "mcl_core:dirt"
+		-- Town greens out to 30 would use the old budget; give them standable grass with paths.
+		if not grass and flat(p, center) < 36 and p.x % 8 ~= 0 then nodes[key(p)] = "mcl_core:dirt_with_grass" end
+		if not grass and flat(p, center) < 36 and p.x % 8 == 0 then nodes[key(p)] = "mcl_core:grass_path" end
+	end
+end
+local started = now
+target = next_stop(rover)
+assert(flock.sessions[rover].herd.field_stop and flat(target, center) >= 36, "the far meadow is found")
+assert(now - started <= 30, "within the time limit: " .. (now - started))
+flock.tune.field = false
 
 print("flock: ok")

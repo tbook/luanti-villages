@@ -55,12 +55,15 @@ living_villages_loomless_house_chance (Share of small houses without a loom) flo
 
 # Sheep each shepherd with a loom keeps and herds (#215): they follow it about the
 # village by day and are left to graze while it is at church, the bell, the tavern or
-# in bed. 0 turns shepherds' flocks off, sheep already marked are then let go, and
-# shepherds no longer take their grazing walks about the bell in the work stage.
+# in bed. 0 turns shepherds' flocks off, sheep already marked are then let go (and removed,
+# unless a player has named, tamed or bred them), and shepherds no longer take their grazing
+# walks about the bell in the work stage. A shepherd that dies or loses its loom or
+# profession lets its sheep go in the same way.
 living_villages_flock_size (Sheep per shepherd) int 5 0 5
 # How far from the bell (or loom, if there is no bell) a shepherd searches for a green pasture
-# in the work stage (#253). It searches closest tiles first and picks the nearest open grass spot
-# found within a 30 second / 256 candidate budget, with no nearby paths, paving,
+# in the work stage (#253). It searches closest tiles first, trying a few spread spots in each
+# so the search reaches past the town, and picks the nearest open grass spot found within a
+# 30 second / 256 candidate budget, up to 6 nodes above or below the bell, with no nearby paths, paving,
 # farmland or building blocks, then leads its flock to more pasture spots about 10 nodes apart,
 # standing 20-30 s at each. Search starts 15 nodes out and stops at this margin, always within 90
 # of its loom. Where no pasture is found within that bounded search it uses the usual grazing
