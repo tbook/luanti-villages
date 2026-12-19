@@ -73,7 +73,11 @@ local function villager(x, z, extra)
 	self.ready_to_path = function() return ready end
 	self.gopath = function(s, target)
 		table.insert(gopaths, {self = s, target = target})
-		if answer then s.state = "gowp" end
+		if answer then
+			s.state = "gowp"
+			s._villages_goto_route = {status = "travelling", goal = {x = math.floor(target.x + 0.5),
+				y = math.floor(target.y + 0.5), z = math.floor(target.z + 0.5)}}
+		end
 		return answer
 	end
 	for k, v in pairs(extra or {}) do self[k] = v end
@@ -131,7 +135,7 @@ do
 	-- Far again: a new trip after the adult has gone well off.
 	adult.pos = {x = 14, y = -0.49, z = 15}
 	tick(kid, 1)
-	assert(#gopaths == 2 and gopaths[2].target.z == 15 and kid._villages_wander_anchor == nil, "it walks over again")
+	assert(#gopaths == 2 and gopaths[2].target.z >= 15 and kid._villages_wander_anchor == nil, "it walks over again")
 end
 
 -- Replanning only when the adult has moved materially, and throttled.
@@ -144,29 +148,29 @@ do
 	adult.pos = {x = 15, y = -0.49, z = 0}
 	tick(kid, 6)
 	assert(#gopaths == 1, "a small move of the adult does not replan")
-	adult.pos = {x = 21, y = -0.49, z = 0}
+	adult.pos = {x = 0, y = -0.49, z = 20}
 	tick(kid, 1)
-	assert(#gopaths == 2 and gopaths[2].target.x == 21, "a large move plans the trip again")
+	assert(#gopaths == 2 and gopaths[2].target.z >= 20, "a large move plans the trip again")
 	tick(kid, 1)
 	adult.pos = {x = 14, y = -0.49, z = 8}
 	tick(kid, 1)
 	assert(#gopaths == 2, "replanning is throttled")
 end
 
--- The bed limit: an adult over 40 nodes from the bed is not followed.
+-- The bed limit: an adult over 35 nodes from the bed is not followed.
 setup()
 do
 	local kid = child(0, 0, {_bed = {x = -30, y = 0, z = 0}})
 	local adult = villager(12, 0)
 	tick(kid, 1)
-	assert(kid._villages_child_follow.adult == nil and #gopaths == 0, "an adult 42 from the bed is not followed")
-	adult.pos = {x = 8, y = -0.49, z = 0}
+	assert(kid._villages_child_follow.adult == nil and #gopaths == 0, "an adult 42 from the bed is not followed (limit 35)")
+	adult.pos = {x = 4, y = -0.49, z = 0}
 	local st = kid._villages_child_follow
 	st.pick_at = 0
 	tick(kid, 1)
-	assert(st.adult == adult, "one within 40 of the bed is")
+	assert(st.adult == adult, "one within 35 of the bed is")
 	-- It walks away past the limit: dropped.
-	adult.pos = {x = 11, y = -0.49, z = 0}
+	adult.pos = {x = 7, y = -0.49, z = 0}
 	tick(kid, 1)
 	assert(st.adult == nil, "an adult that strays past the bed limit is dropped")
 	-- No bed at all: no limit.
@@ -252,9 +256,10 @@ do
 	tick(fleeing, 1)
 	assert(fleeing._villages_child_follow == nil, "a child in vanilla's flight is left alone")
 	setting = false
+	local before = #gopaths
 	local off = child(0, 0)
 	tick(off, 1)
-	assert(off._villages_child_follow == nil and #gopaths == 1, "the setting turns it off")
+	assert(off._villages_child_follow == nil and #gopaths == before, "the setting turns it off")
 	setting = true
 	local adult = villager(5, 0)
 	tick(adult, 1)
@@ -367,8 +372,158 @@ do
 	tick(kid, 5)
 	for k in pairs(kid) do
 		assert(not k:match("^_villages_") or k:match("^_villages_child_follow") or k == "_villages_hurry"
-			or k == "_villages_wander_anchor", "only its own fields are set: " .. k)
+			or k == "_villages_wander_anchor" or k == "_villages_goto_route", "only its own fields are set: " .. k)
 	end
+end
+
+
+-- An adult walking steadily away: trips that reach their goal are successes, not failures,
+-- and the child is not sent to its bed or made to avoid the adult.
+setup()
+do
+	local kid = child(0, 0, {_bed = {x = 20, y = 0, z = 0}})
+	local adult = villager(14, 0)
+	local walked, replans = 0, 0
+	for _ = 1, 300 do
+		-- The adult walks on at 1.2 nodes/s along +x; the child runs to the end of its trip.
+		adult.pos = {x = adult.pos.x + 0.12, y = -0.49, z = 0}
+		if kid.state == "gowp" then
+			local goal = kid._villages_goto_route.goal
+			local step = math.min(0.32, goal.x - kid.pos.x)
+			if step <= 0.05 then kid.state = "stand" else kid.pos = {x = kid.pos.x + step, y = -0.49, z = 0} end
+		end
+		def.do_custom(kid, 0.1)
+	end
+	local st = kid._villages_child_follow
+	assert(st.failures == 0 and next(st.avoid) == nil and st.adult == adult, "a chase that reaches its goals has no failure or avoid")
+	assert(kid.pos.x > 25, "and the child keeps up")
+	assert(#gopaths < 8, "with a few trips, not one every second: " .. #gopaths)
+	assert(kid._villages_wander_anchor == nil or kid._villages_wander_anchor.pos.x > 20, "and is never anchored about its bed")
+end
+
+-- A trip that arrives where the adult was is a success even if the adult has gone on.
+setup()
+do
+	local kid = child(0, 0)
+	local adult = villager(12, 0)
+	tick(kid, 1)
+	adult.pos = {x = 20, y = -0.49, z = 0}
+	kid.pos = {x = 11, y = -0.49, z = 0}
+	kid.state = "stand"
+	tick(kid, 1)
+	local st = kid._villages_child_follow
+	assert(st.failures == 0 and st.adult == adult and st.backoff_until == 0, "reaching the goal is no failure")
+	tick(kid, 2)
+	assert(#gopaths == 2 and gopaths[2].target.x >= 20, "the next trip starts without penalty")
+end
+
+-- Near through a wall is not close: it walks round. In sight, or very close, it is.
+setup()
+do
+	local blocked = true
+	minetest.line_of_sight = function() return not blocked end
+	local kid = child(0, 0)
+	local adult = villager(5, 0)
+	tick(kid, 1)
+	assert(#gopaths == 1 and kid._villages_wander_anchor == nil, "an adult 5 away behind a wall is walked to")
+	-- Arrived by the way round: close now.
+	kid.pos = {x = 5, y = -0.49, z = 1}
+	kid.state = "stand"
+	blocked = false
+	tick(kid, 1)
+	assert(kid._villages_wander_anchor, "in sight it wanders about the adult")
+	-- Behind a fence it cannot reach: no loop, the route fails and backs off.
+	blocked = true
+	setup()
+	answer = false
+	minetest.line_of_sight = function() return false end
+	local fenced = child(0, 0, {_bed = {x = -20, y = 0, z = 0}})
+	villager(5, 0)
+	tick(fenced, 3)
+	assert(#gopaths == 1, "no retry every refresh")
+	assert(fenced._villages_wander_anchor and fenced._villages_wander_anchor.pos.x == 5,
+		"backing off from a nearby adult it stays about it, not about its bed")
+	-- Under 3 nodes away needs no sight line.
+	setup()
+	local snug = child(0, 0)
+	villager(2.5, 0)
+	tick(snug, 1)
+	assert(snug._villages_wander_anchor and #gopaths == 0, "very close counts as close")
+	minetest.line_of_sight = nil
+end
+
+-- Backing off, the outdoor spot is not searched for.
+setup()
+do
+	for x = -8, 8 do
+		for z = -8, 8 do nodes[key({x = x, y = 3, z = z})] = "mcl_core:stone" end
+	end
+	local reads = 0
+	local original = minetest.get_node_or_nil
+	local inside = child(0, 0)
+	tick(inside, 1)
+	assert(#gopaths == 1)
+	inside.state = "stand"
+	inside._villages_goto_route = nil
+	tick(inside, 1)
+	local st = inside._villages_child_follow
+	assert(st.backoff_until > st.t, "the trip that ended short backed off")
+	minetest.get_node_or_nil = function(pos) reads = reads + 1; return original(pos) end
+	tick(inside, 2)
+	minetest.get_node_or_nil = original
+	assert(#gopaths == 1, "no new trip during the back-off")
+	-- Only the indoors test (a column of nodes) runs per refresh, not the ring search (dozens of columns).
+	assert(reads < 80, "no ring search while backing off: " .. reads)
+end
+
+-- Outside, the anchor stays on the outdoor spot instead of drifting back to an indoor bed.
+setup()
+do
+	for x = -8, 8 do
+		for z = -8, 8 do nodes[key({x = x, y = 3, z = z})] = "mcl_core:stone" end
+	end
+	local inside = child(0, 0, {_bed = {x = 0, y = 0, z = 0}})
+	tick(inside, 1)
+	local spot = gopaths[1].target
+	inside.pos = {x = spot.x, y = -0.49, z = spot.z}
+	inside.state = "stand"
+	tick(inside, 1)
+	local anchor = inside._villages_wander_anchor
+	assert(anchor and anchor.pos.x == spot.x and anchor.pos.z == spot.z, "outdoors it anchors on the spot it is on")
+	inside.pos = {x = spot.x * 1.2, y = -0.49, z = spot.z * 1.2}
+	tick(inside, 3)
+	assert(inside._villages_wander_anchor.pos.x == spot.x, "and the anchor stays put")
+	assert(#gopaths == 1, "so it does not go back and forth")
+end
+
+-- A walk that is not the trip (vanilla's walk home) is neither hurried nor abandoned.
+setup()
+do
+	local kid = child(0, 0)
+	villager(12, 0)
+	tick(kid, 1)
+	assert(kid._villages_hurry and kid._villages_child_follow.trip)
+	-- The trip ended and vanilla began its own walk before the next refresh.
+	kid._villages_goto_route = nil
+	kid.state = "gowp"
+	tick(kid, 0.1)
+	assert(kid._villages_hurry == nil and kid._villages_child_follow.trip == nil, "a foreign walk is not hurried")
+	assert(kid.state == "gowp", "nor stopped")
+	local count = #gopaths
+	tick(kid, 3)
+	assert(kid.state == "gowp" and #gopaths == count and kid._villages_hurry == nil, "and nothing else is begun over it")
+end
+
+-- A switch roll that finds no other adult tries again in about 10 s.
+setup()
+do
+	local kid = child(0, 0)
+	villager(4, 0)
+	tick(kid, 1)
+	local st = kid._villages_child_follow
+	st.switch_at = st.t + 1
+	tick(kid, 2)
+	assert(st.switch_at - st.t <= 10 and st.switch_at - st.t > 5, "retry in about 10 s")
 end
 
 print("child_follow tests passed")

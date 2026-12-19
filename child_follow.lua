@@ -22,22 +22,40 @@ local common = dofile(core.get_modpath("living_villages") .. "/common.lua")
 local FOLLOW_RANGE = 16
 local KEEP_RANGE = 22
 -- Never follow an adult this far from the child's bed: vanilla sends a villager
--- home beyond 50 (far_trips.lua leaves children out of that).
-local BED_LIMIT = 40
+-- home beyond 50 (far_trips.lua leaves children out of that); the margin takes in
+-- the anchor radius and the child's lag behind the adult.
+local BED_LIMIT = 35
 -- Farther than this from its adult, a child walks over; a trip ends at STOP.
 local FAR = 6
 local STOP = 4.5
 local ANCHOR_RADIUS = 5
+-- Within this the adult counts as close with no check; between this and FAR it
+-- must also be in sight, or a wall between them would leave the child wandering
+-- on its own side of it.
+local SIGHT_FREE = 3
+local EYE = 1
 local MAX_DY = 3
 -- Share of wander legs about the adult that run.
 local RUN_CHANCE = 0.5
--- The adult has moved this far from where the trip is bound: plan it again.
-local REPLAN_DISTANCE = 8
+-- The adult has gone this far from where the trip is bound: plan it again. Short of
+-- that the trip runs to its end, since each plan stops the child while it searches.
+local REPLAN_DISTANCE = 12
 local REPLAN_SECONDS = 4
+-- A trip to a moving adult is bound this many seconds ahead of it (at most LEAD_MAX
+-- nodes), so that the child arrives where the adult will be.
+local LEAD_SECONDS = 3
+local LEAD_MAX = 6
+local VELOCITY_WINDOW = 1
+-- Reached the end of a trip (its goal may be the cell beside an unstandable one).
+local GOAL_REACH = 3
+-- Between one trip and the next.
+local TRIP_GAP = 1
 local REFRESH = 0.5
 local SWITCH_MIN, SWITCH_MAX = 60, 120
 -- How often a child with no adult looks for one.
 local SCAN_SECONDS = 5
+-- A switch roll that found no other adult tries again soon.
+local SWITCH_RETRY = 10
 local AVOID_SECONDS = 120
 local BACKOFF_BASE, BACKOFF_MAX = 5, 60
 local TRIP_BASE, TRIP_PER_NODE, TRIP_MAX = 20, 1.5, 90
@@ -59,6 +77,17 @@ end
 
 local function near(a, b, reach)
 	return flat(a, b) <= reach and math.abs(a.y - b.y) <= MAX_DY
+end
+
+local function sees(a, b)
+	if not core.line_of_sight then return true end
+	return core.line_of_sight({x = a.x, y = a.y + EYE, z = a.z}, {x = b.x, y = b.y + EYE, z = b.z}) ~= false
+end
+
+-- Near enough to wander about the adult: close by, or in sight.
+local function close(pos, apos)
+	if not near(pos, apos, FAR) then return false end
+	return flat(pos, apos) <= SIGHT_FREE or sees(pos, apos)
 end
 
 local function bedtime(self)
@@ -110,6 +139,13 @@ local function abandon(self, st)
 	common.stop_walk(self)
 	local walk = self._villages_goto_route
 	if walk and same(walk.goal, trip.goal) then self._villages_goto_route = nil end
+end
+
+-- Whether the walk under way is the trip this module began (a goto route to its
+-- goal), and not one something else started, vanilla's walk home say.
+local function owns(self, trip)
+	local walk = self._villages_goto_route
+	return walk ~= nil and same(walk.goal, trip.goal)
 end
 
 local function stop(self, why)
@@ -195,15 +231,29 @@ local function anchor_about(self, center, radius, run)
 	}
 end
 
--- No adult: indoors, out through the door first; outdoors, about the bed.
+-- No adult: indoors, out through the door first; outdoors, about the spot it
+-- stands on (not a bed it left behind a door).
 local function fallback(self, st, pos)
 	if not outdoors(pos) then
 		self._villages_wander_anchor = nil
-		if not st.trip then start_trip(self, st, outside_spot(pos) or pos, "outside", pos) end
+		st.home = nil
+		if not st.trip and st.t >= st.backoff_until then
+			local spot = outside_spot(pos)
+			start_trip(self, st, spot or vector.round(pos), "outside", pos)
+		end
 		return
 	end
-	st.home = st.home or self._bed or vector.round(pos)
+	if st.home and flat(pos, st.home) > 2 * HOME_RADIUS then st.home = nil end
+	if not st.home then
+		local bed = self._bed
+		st.home = (bed and outdoors(bed) and flat(pos, bed) <= HOME_RADIUS) and bed or vector.round(pos)
+	end
 	anchor_about(self, st.home, HOME_RADIUS, RUN_CHANCE)
+end
+
+local function walking(st)
+	local v = st.velocity
+	return v ~= nil and v.x * v.x + v.z * v.z > 0.09
 end
 
 -- A trip under way: finished, timed out, no longer wanted or to be planned again.
@@ -211,20 +261,27 @@ end
 local function upkeep(self, st, pos, apos)
 	local trip = st.trip
 	if self.state ~= "gowp" then
-		st.trip = nil
-		self._villages_hurry = nil
+		-- Over. Reaching its goal, or being close to the adult now, is a success
+		-- even if the adult has walked on; only a walk that gave up short fails.
 		local arrived
-		if trip.kind == "adult" then arrived = apos and near(pos, apos, FAR)
-		else arrived = outdoors(pos) end
-		if arrived then
-			st.failures = 0
+		if trip.kind == "adult" then
+			arrived = near(pos, trip.goal, GOAL_REACH) or (apos and close(pos, apos))
 		else
-			st.trip = trip
+			arrived = outdoors(pos)
+		end
+		if arrived then
+			st.trip = nil
+			self._villages_hurry = nil
+			st.failures = 0
+			st.next_trip_at = st.t + TRIP_GAP
+		else
 			fail(self, st, "ended short")
 		end
 		return false
 	end
-	if trip.kind == "adult" and apos and near(pos, apos, STOP) then
+	-- Close to a standing adult: no need to go on. A walking one is bound ahead of,
+	-- so the trip runs to its end rather than stopping the child again soon.
+	if trip.kind == "adult" and apos and not walking(st) and near(pos, apos, STOP) and sees(pos, apos) then
 		abandon(self, st)
 		st.failures = 0
 		return false
@@ -238,6 +295,37 @@ local function upkeep(self, st, pos, apos)
 		return false
 	end
 	return true
+end
+
+-- Where the adult is heading: its cell, or a few seconds ahead along its recent
+-- walk when that is somewhere a villager can stand.
+local function goal_for(st, apos)
+	local goal = {x = math.floor(apos.x + 0.5), y = common.feet_node(apos), z = math.floor(apos.z + 0.5)}
+	local v = st.velocity
+	if v then
+		local lead = math.min(LEAD_MAX, LEAD_SECONDS * math.sqrt(v.x * v.x + v.z * v.z))
+		local speed = math.sqrt(v.x * v.x + v.z * v.z)
+		if speed > 0.3 then
+			local ahead = {x = math.floor(apos.x + v.x / speed * lead + 0.5), y = goal.y,
+				z = math.floor(apos.z + v.z / speed * lead + 0.5)}
+			if common.is_standing_space(ahead) then return ahead end
+		end
+	end
+	return goal
+end
+
+-- The adult's walk, from its position a second or so ago.
+local function track(st, apos)
+	local last = st.track
+	if not last or st.adult_id ~= st.adult._id then
+		st.track, st.velocity, st.adult_id = {pos = apos, t = st.t}, nil, st.adult._id
+		return
+	end
+	local dt = st.t - last.t
+	if dt >= VELOCITY_WINDOW then
+		st.velocity = {x = (apos.x - last.pos.x) / dt, z = (apos.z - last.pos.z) / dt}
+		st.track = {pos = apos, t = st.t}
+	end
 end
 
 local function refresh(self, st, pos)
@@ -270,21 +358,30 @@ local function refresh(self, st, pos)
 			adult = other
 			st.adult = other
 			apos = other.object:get_pos()
+			st.switch_at = st.t + SWITCH_MIN + math.random() * (SWITCH_MAX - SWITCH_MIN)
+		else
+			st.switch_at = st.t + SWITCH_RETRY
 		end
-		st.switch_at = st.t + SWITCH_MIN + math.random() * (SWITCH_MAX - SWITCH_MIN)
 	end
 	if not adult or not apos then
 		return fallback(self, st, pos)
 	end
-	if near(pos, apos, FAR) then
+	track(st, apos)
+	if close(pos, apos) then
 		anchor_about(self, apos, ANCHOR_RADIUS, RUN_CHANCE)
 		return
 	end
+	-- Not close: a trip, unless backing off (or between two trips). Meanwhile it
+	-- stays about a nearby adult, and only one far off sends it home.
+	if st.t < st.backoff_until or st.t < (st.next_trip_at or 0) then
+		if flat(pos, apos) <= 2 * FAR then anchor_about(self, apos, ANCHOR_RADIUS, RUN_CHANCE)
+		else fallback(self, st, pos) end
+		return
+	end
 	self._villages_wander_anchor = nil
-	local goal = {x = math.floor(apos.x + 0.5), y = common.feet_node(apos), z = math.floor(apos.z + 0.5)}
-	if not start_trip(self, st, goal, "adult", pos) then
-		-- Backing off, or no route: about home meanwhile.
-		fallback(self, st, pos)
+	if not start_trip(self, st, goal_for(st, apos), "adult", pos) then
+		if flat(pos, apos) <= 2 * FAR then anchor_about(self, apos, ANCHOR_RADIUS, RUN_CHANCE)
+		else fallback(self, st, pos) end
 	end
 end
 
@@ -334,6 +431,16 @@ local function install(def)
 		if result == false then return result end
 		if not enabled() or not free(self) or trading(self) then return result end
 		local st = self._villages_child_follow
+		-- A walk that is not this module's trip (vanilla's walk home, in the gap
+		-- between two refreshes) is neither hurried nor abandoned.
+		if st and self.state == "gowp" then
+			if st.trip and not owns(self, st.trip) then
+				st.trip = nil
+				self._villages_hurry = nil
+			elseif not st.trip then
+				self._villages_hurry = nil
+			end
+		end
 		-- Vanilla's own states for a free villager; any other (a flight, a
 		-- fight) is not ours, and neither is a trip someone else began.
 		if self.state ~= "stand" and self.state ~= "walk" and not (st and st.trip and self.state == "gowp") then

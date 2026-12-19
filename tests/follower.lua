@@ -579,4 +579,24 @@ case("at run speed the next hop is walked at run speed", function()
 end)
 if #failures > 0 then error(table.concat(failures, "\n"), 0) end
 
+-- A trip flagged _villages_hurry (a child catching up with an adult, #92) is walked at run
+-- speed with the run animation; the same trip without it walks.
+do
+	reset()
+	local function speed_and_animation(hurry)
+		local v = villager(0, 0, {cell(0, 0), cell(1, 0), cell(2, 0), cell(3, 0)})
+		v._villages_hurry = hurry
+		local seen, animation
+		v.set_velocity = function(_, speed) seen = speed end
+		v.set_animation = function(_, name) animation = name end
+		follower.begin(v)
+		for _ = 1, 10 do v.tick() end
+		return seen, animation
+	end
+	local speed, animation = speed_and_animation(true)
+	assert(speed == 2.4 and animation == "run", "a hurried trip runs")
+	speed, animation = speed_and_animation(nil)
+	assert(speed == 1.2 and animation == "walk", "an ordinary short trip walks")
+end
+
 print("follower tests passed")
