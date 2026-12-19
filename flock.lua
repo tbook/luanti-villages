@@ -67,6 +67,8 @@ local PASTURE_TILE, PASTURE_MAX_SECONDS, PASTURE_MAX_CANDIDATES = 16, 30, 256
 -- reaches the whole radius and not just the greens by the bell. A field stop may be this far
 -- above or below the grazing centre (the village stops keep +-2).
 local PASTURE_TILE_SAMPLES, FIELD_RISE = 6, 6
+-- Most tiles gone on to in one tick (empty ones cost nothing, the rest share PASTURE_BATCH).
+local PASTURE_TILES_PER_TICK = 8
 local pasture_cache = {}
 local pasture_cache_count = 0
 local tune = {field = true}
@@ -180,7 +182,9 @@ end
 
 -- A sheep a player has named, tamed or bred is theirs: it is released, never removed.
 local function claimed(ent)
-	return ent.tamed or ent.owner or ent.persistent or (ent.nametag ~= nil and ent.nametag ~= "")
+	-- mcl_mobs gives every mob owner = "" and nametag = "": only a non-empty one is a claim.
+	return ent.tamed or ent.persistent or (ent.owner ~= nil and ent.owner ~= "")
+		or (ent.nametag ~= nil and ent.nametag ~= "")
 end
 
 -- Removes a sheep marked for removal once no player is near; true if it is gone.
@@ -232,8 +236,11 @@ end
 -- Whether this is a shepherd that may keep a flock: an adult with a loom it holds.
 local function keeps_flock(self)
 	if self.child or self._profession ~= "shepherd" or not self._id then return false end
-	local node = self._jobsite and core.get_node_or_nil(self._jobsite)
-	return node ~= nil and node.name == "mcl_loom:loom" and common.has_claimed_jobsite(self)
+	if not self._jobsite then return false end
+	local node = core.get_node_or_nil(self._jobsite)
+	-- An unloaded loom is unknown, not lost: the shepherd carries on, and no grace time runs.
+	if node == nil then return true end
+	return node.name == "mcl_loom:loom" and common.has_claimed_jobsite(self)
 end
 
 local function refresh(self, session, pos, size)
@@ -545,7 +552,8 @@ end
 
 -- Scan one 16x16 floor tile at a time, closest tile first. Candidate checks are sliced across
 -- herd ticks; the 30s/256-candidate cap returns the best validated stop found so far.
-local function pick_field(area, pos, herd)
+local function pick_field(area, pos, herd, left, depth)
+	left, depth = left or PASTURE_BATCH, depth or 0
 	local now = core.get_gametime()
 	if herd.pasture_retry_at and now < herd.pasture_retry_at then return nil, false end
 	local max_d = math.min(area.room or area.radius, PASTURE_MIN_RADIUS + flock_range())
@@ -616,7 +624,7 @@ local function pick_field(area, pos, herd)
 		search.candidates, search.next = candidates, 1
 	end
 	local checked = 0
-	while search.next <= #search.candidates and checked < PASTURE_BATCH do
+	while search.next <= #search.candidates and checked < left do
 		local candidate = search.candidates[search.next]
 		local cell = candidate.cell
 		search.next, search.checked, checked = search.next + 1, search.checked + 1, checked + 1
@@ -637,7 +645,13 @@ local function pick_field(area, pos, herd)
 	if search.next <= #search.candidates then return nil, true end
 	search.candidates = nil
 	search.tile = search.tile + 1
-	if search.tiles[search.tile] and search.tiles[search.tile].lower <= (search.best_distance or end_d) then return nil, true end
+	if search.tiles[search.tile] and search.tiles[search.tile].lower <= (search.best_distance or end_d) then
+		-- Tiles with no candidates, or few, do not use up a tick: go on to the next within the batch.
+		if depth < PASTURE_TILES_PER_TICK and left - checked > 0 then
+			return pick_field(area, pos, herd, left - checked, depth + 1)
+		end
+		return nil, true
+	end
 	herd.pasture_search = nil
 	if search.best then herd.pasture_retry_at = nil else herd.pasture_retry_at = now + PASTURE_RETRY end
 	return search.best, false
