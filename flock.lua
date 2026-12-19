@@ -9,6 +9,11 @@
 -- one grazing stop to the next about the village bell (or, with no bell, its loom),
 -- through ordinary workdays. On the day before a holiday it works at the loom all
 -- day; visits back there during grazing are for route failures or the end of work.
+-- A sheep is the shepherd's only while it is marked; when the shepherd dies, or loses its
+-- loom or profession (after GRACE), or the flock size is lowered, the sheep it lets go are
+-- removed (sheep never despawn), unless a player has named, tamed or bred one. A sheep
+-- some player is near is marked for removal and goes once none is, even after an unload.
+-- Sheep not loaded then keep their mark and are not found again (no sweep).
 --
 -- Vanilla would walk it back to the loom every few seconds (do_work in
 -- mobs_mc/villager.lua), so while it herds get_activity answers "herd", which
@@ -46,8 +51,7 @@ local STUCK_SECONDS, STUCK_DISTANCE, REST_SECONDS = 2, 0.25, 6
 local LEASH, UNSEEN = 56, 24
 -- A stop is a spot in the open, STOP_MIN_RADIUS or more from the centre, where
 -- the shepherd lingers a while.
-local HERD_LOOM = 60 -- time at the loom, including after a periodic return
-local HERD_LOOM_INTERVAL = 240
+local HERD_LOOM = 60 -- time at the loom after repeated route failures
 local HERD_LOOM_MAX = 180 -- do not stall the work loop forever on an unreachable loom
 local AREA_RADIUS, AREA_MIN_RADIUS = 20, 8
 -- In the work stage (#253) the shepherd searches outward for a green pasture, then drifts
@@ -59,6 +63,10 @@ local FIELD_LINGER_MIN, FIELD_LINGER_MAX = 20, 30
 local PASTURE_MIN_RADIUS = 15
 local PASTURE_RADIUS, PASTURE_BATCH, PASTURE_RETRY = 5, 16, 60
 local PASTURE_TILE, PASTURE_MAX_SECONDS, PASTURE_MAX_CANDIDATES = 16, 30, 256
+-- Only this many candidates, spread through the tile, are tried per tile, so the budget above
+-- reaches the whole radius and not just the greens by the bell. A field stop may be this far
+-- above or below the grazing centre (the village stops keep +-2).
+local PASTURE_TILE_SAMPLES, FIELD_RISE = 6, 6
 local pasture_cache = {}
 local pasture_cache_count = 0
 local tune = {field = true}
@@ -163,9 +171,41 @@ local function session_of(self)
 	return session
 end
 
-local function free(ent)
+local function unseen(pos)
+	for _, player in ipairs(core.get_connected_players()) do
+		if vector.distance(player:get_pos(), pos) < UNSEEN then return false end
+	end
+	return true
+end
+
+-- A sheep a player has named, tamed or bred is theirs: it is released, never removed.
+local function claimed(ent)
+	return ent.tamed or ent.owner or ent.persistent or (ent.nametag ~= nil and ent.nametag ~= "")
+end
+
+-- Removes a sheep marked for removal once no player is near; true if it is gone.
+local function remove_if_unseen(ent)
+	if not ent._villages_remove then return false end
+	local pos = ent.object and ent.object:get_pos()
+	if not pos then return true end
+	if claimed(ent) then
+		ent._villages_remove = nil
+		return false
+	end
+	if not unseen(pos) then return false end
+	if mcl_util and mcl_util.remove_entity then mcl_util.remove_entity(ent) else ent.object:remove() end
+	return true
+end
+
+-- Lets a sheep go. With `remove` it is also removed, now if unseen, else when it becomes so
+-- (the mark is saved with the sheep); either way it is no longer anyone's flock.
+local function free(ent, remove)
 	ent._villages_shepherd = nil
 	states[ent] = nil
+	if remove and not claimed(ent) then
+		ent._villages_remove = true
+		remove_if_unseen(ent)
+	end
 end
 
 local function scan(self, pos)
@@ -180,11 +220,11 @@ local function scan(self, pos)
 end
 
 local function release(self, session, pos)
-	for _, ent in ipairs(session.sheep) do free(ent) end
+	for _, ent in ipairs(session.sheep) do free(ent, true) end
 	session.sheep = {}
 	self._villages_flock_total, self._villages_flock_unseen = nil, nil
 	if pos then
-		for _, ent in ipairs(scan(self, pos)) do free(ent) end
+		for _, ent in ipairs(scan(self, pos)) do free(ent, true) end
 	end
 	if self._id then registry[self._id] = nil end
 end
@@ -210,13 +250,11 @@ local function refresh(self, session, pos, size)
 			if not known[ent] then table.insert(session.sheep, ent) end
 		end
 	end
-	-- A flock grown past the setting (it was lowered, or sheep came back from an
-	-- unload) lets its extras go.
-	while #session.sheep > size do free(table.remove(session.sheep)) end
 	-- The record of sheep made and not known dead, which the scan cannot see when a sheep
 	-- is unloaded or stranded: replacements wait for it, so stranded sheep are not doubled.
 	-- Deaths seen (on_die) lower it; so does five days without sighting the full record.
 	local count = #session.sheep
+	local trimmed = 0
 	local total = self._villages_flock_total or 0
 	local dead = deaths[self._id]
 	if dead then total, deaths[self._id] = math.max(0, total - dead), nil end
@@ -227,7 +265,13 @@ local function refresh(self, session, pos, size)
 		self._villages_flock_unseen = self._villages_flock_unseen or day
 		if day - self._villages_flock_unseen >= UNSEEN_DAYS then total, self._villages_flock_unseen = count, nil end
 	end
-	self._villages_flock_total = total
+	-- A flock grown past the setting (it was lowered, or sheep came back from an unload)
+	-- lets its extras go, and they are not in the record.
+	while #session.sheep > size do
+		free(table.remove(session.sheep), true)
+		trimmed = trimmed + 1
+	end
+	self._villages_flock_total = math.max(0, total - trimmed)
 end
 
 local function village_count(self, pos, own)
@@ -241,13 +285,6 @@ local function village_count(self, pos, own)
 		end
 	end
 	return total
-end
-
-local function unseen(pos)
-	for _, player in ipairs(core.get_connected_players()) do
-		if vector.distance(player:get_pos(), pos) < UNSEEN then return false end
-	end
-	return true
 end
 
 local function pull_started(st, sheep_pos, shepherd, run)
@@ -537,15 +574,15 @@ local function pick_field(area, pos, herd)
 	if search.candidates == nil then
 		local scan_center = search.center
 		local minp = {x = math.max(math.floor(scan_center.x - search.end_d), tile.x * PASTURE_TILE),
-			y = math.floor(area.center.y - 3), z = math.max(math.floor(scan_center.z - search.end_d), tile.z * PASTURE_TILE)}
+			y = math.floor(area.center.y - FIELD_RISE - 1), z = math.max(math.floor(scan_center.z - search.end_d), tile.z * PASTURE_TILE)}
 		local maxp = {x = math.min(math.ceil(scan_center.x + search.end_d), (tile.x + 1) * PASTURE_TILE - 1),
-			y = math.ceil(area.center.y + 2), z = math.min(math.ceil(scan_center.z + search.end_d), (tile.z + 1) * PASTURE_TILE - 1)}
+			y = math.ceil(area.center.y + FIELD_RISE), z = math.min(math.ceil(scan_center.z + search.end_d), (tile.z + 1) * PASTURE_TILE - 1)}
 		local grass = core.find_nodes_in_area(minp, maxp, {"mcl_core:dirt_with_grass"}) or {}
 		local candidates = {}
 		for _, floor in ipairs(grass) do
 			local cell = {x = floor.x, y = floor.y + 1, z = floor.z}
 			local distance = flat(cell, scan_center)
-			if distance >= search.min_d and distance <= search.end_d and math.abs(cell.y - area.center.y) <= 2
+			if distance >= search.min_d and distance <= search.end_d and math.abs(cell.y - area.center.y) <= FIELD_RISE
 				and flat(cell, area.center) >= PASTURE_MIN_RADIUS and flat(cell, area.center) <= max_d
 				and flat(cell, pos) > STOP_MIN_RADIUS then
 				candidates[#candidates + 1] = {cell = cell, distance = distance}
@@ -558,6 +595,13 @@ local function pick_field(area, pos, herd)
 				if candidate.distance < search.best_distance then closer[#closer + 1] = candidate end
 			end
 			candidates = closer
+		end
+		if #candidates > PASTURE_TILE_SAMPLES then
+			local sampled = {}
+			for i = 1, PASTURE_TILE_SAMPLES do
+				sampled[i] = candidates[math.floor((i - 1) * #candidates / PASTURE_TILE_SAMPLES) + 1]
+			end
+			candidates = sampled
 		end
 		local remaining = PASTURE_MAX_CANDIDATES - search.checked
 		if #candidates > remaining then
@@ -640,7 +684,6 @@ local function begin_loom(self, session, herd)
 	if herd.anchor and self._villages_wander_anchor == herd.anchor then self._villages_wander_anchor = nil end
 	herd.anchor = nil
 	herd.phase, herd.since = "loom", session.clock
-	herd.last_loom = session.clock
 end
 
 local function fail_stop(self, session, herd, why)
@@ -705,20 +748,14 @@ local function herd_tick(self, session, pos, bell)
 		end
 		return
 	end
-	if herd.phase == "out" and now - (herd.last_loom or herd.since) >= HERD_LOOM_INTERVAL then
-		core.log("action", string.format("[living_villages] shepherd %s returns to its loom for a rest", tostring(self._id)))
-		begin_loom(self, session, herd)
-		return
-	end
 	if herd.phase == "loom" then
 		if now - herd.since < HERD_LOOM then return end
 		if self._jobsite and flat(pos, self._jobsite) > 5 then
 			if now - herd.since < HERD_LOOM_MAX then return end
-			core.log("action", string.format("[living_villages] shepherd %s could not reach its loom for a periodic rest; resuming grazing",
+			core.log("action", string.format("[living_villages] shepherd %s could not reach its loom for a rest; resuming grazing",
 				tostring(self._id)))
 		end
 		herd.phase, herd.since, herd.failures = "out", now, 0
-		herd.last_loom = now
 		if self.order == "work" then self.order = nil end
 	end
 	if self.state == "gowp" and not herd.walking then return end
@@ -847,7 +884,11 @@ local function install_shepherd(def, bell)
 
 	def.do_custom = function(self, dtime)
 		local session = sessions[self]
-		if not session and self._profession ~= "shepherd" then return original_custom(self, dtime) end
+		-- A villager no longer a shepherd that still owes a release (it kept a flock before
+		-- an unload) is ticked until it has let go.
+		if not session and self._profession ~= "shepherd" and self._villages_flock_total == nil then
+			return original_custom(self, dtime)
+		end
 		session = session or session_of(self)
 		-- Before the other wrappers, as for the bell (bell.lua): a route they start as the
 		-- stage ends is not mistaken for ours and stopped.
@@ -981,6 +1022,8 @@ local function stop_at_ledge(self)
 	end
 end
 
+local removal_wait = setmetatable({}, {__mode = "k"})
+
 local function install_sheep(def)
 	local original_custom = def.do_custom
 	local original_die = def.on_die
@@ -992,6 +1035,14 @@ local function install_sheep(def)
 		if original_die then return original_die(self, pos, cmi_cause) end
 	end
 	def.do_custom = function(self, dtime)
+		if self._villages_remove then
+			local wait = (removal_wait[self] or 0) + dtime
+			if wait >= 1 then
+				wait = 0
+				if remove_if_unseen(self) then return false end
+			end
+			removal_wait[self] = wait
+		end
 		local result
 		if original_custom then result = original_custom(self, dtime) end
 		local st = states[self]
