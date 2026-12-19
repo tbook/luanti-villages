@@ -64,7 +64,8 @@ local PASTURE_MIN_RADIUS = 15
 local PASTURE_RADIUS, PASTURE_BATCH, PASTURE_RETRY = 5, 16, 60
 local PASTURE_TILE, PASTURE_MAX_SECONDS, PASTURE_MAX_CANDIDATES = 16, 30, 256
 -- Only this many candidates, spread through the tile, are tried per tile, so the budget above
--- reaches the whole radius and not just the greens by the bell. A field stop may be this far
+-- reaches the whole radius and not just the greens by the bell; the short hop from one pasture
+-- stop to the next is searched in full (its ring is about the budget). A field stop may be this far
 -- above or below the grazing centre (the village stops keep +-2).
 local PASTURE_TILE_SAMPLES, FIELD_RISE = 6, 6
 -- Most tiles gone on to in one tick (empty ones cost nothing, the rest share PASTURE_BATCH).
@@ -604,7 +605,7 @@ local function pick_field(area, pos, herd, left, depth)
 			end
 			candidates = closer
 		end
-		if #candidates > PASTURE_TILE_SAMPLES then
+		if not drift and #candidates > PASTURE_TILE_SAMPLES then
 			local sampled = {}
 			for i = 1, PASTURE_TILE_SAMPLES do
 				sampled[i] = candidates[math.floor((i - 1) * #candidates / PASTURE_TILE_SAMPLES) + 1]

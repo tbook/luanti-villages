@@ -911,6 +911,29 @@ target = next_stop(rover)
 assert(flock.sessions[rover].herd.field_stop, "a pasture beyond the town is found")
 assert(flat(target, center) > 45 and flat(target, center) <= 75, "past the paved greens: " .. flat(target, center))
 
+-- From one pasture stop the short hop to the next is searched in full: the only clear ground
+-- about it, a single cell's worth, is found.
+settings.living_villages_flock_range = "60"
+rover = fresh()
+local first = next_stop(rover)
+rover.pos.x, rover.pos.z, rover.state = first.x, first.z, "stand"
+local out = flat(first, center)
+local pocket = {x = math.floor(first.x + (first.x - center.x) / out * 10 + 0.5),
+	z = math.floor(first.z + (first.z - center.z) / out * 10 + 0.5)}
+for x = first.x - 20, first.x + 20 do
+	for z = first.z - 20, first.z + 20 do
+		-- Scattered paths spoil the grass all round; a paved ring leaves the pocket one good cell.
+		local off = math.max(math.abs(x - pocket.x), math.abs(z - pocket.z))
+		if off == 6 or off > 6 and x % 4 == 0 and z % 4 == 0 then
+			nodes[key({x = x, y = -1, z = z})] = "mcl_core:grass_path"
+		end
+	end
+end
+now = now + 120 -- the pasture cache has expired
+target = next_stop(rover)
+assert(flock.sessions[rover].herd.field_stop and target.x == pocket.x and target.z == pocket.z,
+	"the only pasture a short hop away is found")
+
 -- A field stop may be higher than 2 above the bell, but not without limit.
 local function hill(height)
 	rover = fresh()
