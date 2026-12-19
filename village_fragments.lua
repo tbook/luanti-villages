@@ -165,8 +165,9 @@ end
 -- Bamboo, cactus and sugar cane inside the zone go too (`growth`), as they would
 -- otherwise be read as ground by the smoothing and buried or left under new
 -- blocks (#224), and so do vines hanging on a removed node, with the vines
--- under them (`vines`, #225; a vine on a standing node stays), and so does the top half of a two-high plant left
--- on a removed leaf (`plant_tops`: its bottom half was under the leaves).
+-- under them (`vines`, #225; a vine on a standing node stays), and so do plants standing on a
+-- removed node (`plants`): mushrooms on a fallen log (#345), or the top half of a two-high
+-- plant whose bottom half was under the leaves.
 function M.clear_trees(zone, config, engine, protected)
 	engine = engine or core
 	config = config or M.config
@@ -178,7 +179,7 @@ function M.clear_trees(zone, config, engine, protected)
 		lo.x, lo.y, lo.z = math.min(lo.x, box.minp.x), math.min(lo.y, box.minp.y), math.min(lo.z, box.minp.z)
 		hi.x, hi.y, hi.z = math.max(hi.x, box.maxp.x), math.max(hi.y, box.maxp.y), math.max(hi.z, box.maxp.z)
 	end
-	local stats = {seeds = 0, removed = 0, clipped = 0, snow = 0, growth = 0, vines = 0, plant_tops = 0,
+	local stats = {seeds = 0, removed = 0, clipped = 0, snow = 0, growth = 0, vines = 0, plants = 0,
 		floating = 0, orphans = 0, cocoa = 0, written = nil}
 	local function mark(x, y, z)
 		local b = stats.written
@@ -228,20 +229,6 @@ function M.clear_trees(zone, config, engine, protected)
 		end
 		return known
 	end
-	-- The top half of a two-high plant (VoxeLibre's double_plant group is 2 on it) that
-	-- stands on a removed node: a tree's leaves grew over its bottom half, and without them
-	-- the top floats.
-	local top_of = {}
-	local function is_plant_top(id)
-		local known = top_of[id]
-		if known == nil then
-			local name = engine.get_name_from_content_id(id)
-			local def = engine.registered_nodes[name]
-			known = (def and def.groups and (def.groups.double_plant or 0) == 2) or false
-			top_of[id] = known
-		end
-		return known
-	end
 	-- Stalks that stand in a column, and the vines that climb on trees.
 	local stalk_of, vine_of = {}, {}
 	local function is_stalk(id)
@@ -260,6 +247,17 @@ function M.clear_trees(zone, config, engine, protected)
 			local def = engine.registered_nodes[name]
 			known = name == "mcl_core:vine" or (def and def.groups and (def.groups.vines or 0) > 0) or false
 			vine_of[id] = known
+		end
+		return known
+	end
+	-- Plants that would float once the node they stand on is gone. Vines hang, so they
+	-- have their own pass.
+	local plant_of = {}
+	local function is_plant(id)
+		local known = plant_of[id]
+		if known == nil then
+			known = not is_vine(id) and terrain.is_decor(engine.get_name_from_content_id(id), engine)
+			plant_of[id] = known
 		end
 		return known
 	end
@@ -365,10 +363,14 @@ function M.clear_trees(zone, config, engine, protected)
 				data[above] = air
 				mark(x, y + 1, z)
 				stats.snow = stats.snow + 1
-			elseif is_plant_top(data[above]) then
-				data[above] = air
-				mark(x, y + 1, z)
-				stats.plant_tops = stats.plant_tops + 1
+			end
+			-- Up to two nodes: both halves of a two-high plant.
+			for py = y + 1, math.min(y + 2, emax.y) do
+				local index = va:index(x, py, z)
+				if not is_plant(data[index]) then break end
+				data[index] = air
+				mark(x, py, z)
+				stats.plants = stats.plants + 1
 			end
 		end
 		return true
@@ -619,7 +621,7 @@ function M.clear_trees(zone, config, engine, protected)
 		end
 	end
 
-	if stats.removed > 0 or stats.growth > 0 or stats.vines > 0 or stats.plant_tops > 0 or stats.cocoa > 0 then
+	if stats.removed > 0 or stats.growth > 0 or stats.vines > 0 or stats.plants > 0 or stats.cocoa > 0 then
 		vm:set_data(data)
 		vm:write_to_map(true)
 	end

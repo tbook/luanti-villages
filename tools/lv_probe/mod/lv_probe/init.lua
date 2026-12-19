@@ -90,7 +90,7 @@ local function plant_kind(id)
 	elseif name == "mcl_core:vine" then kind = "vine"
 	elseif name == "mcl_core:cactus" or name == "mcl_core:reeds"
 		or (name:find("^mcl_bamboo:bamboo") and groups.plant) then kind = "growth"
-	elseif def and not def.walkable and (groups.plant or groups.flower or groups.flora or groups.sapling
+	elseif def and not def.walkable and (groups.plant or groups.flower or groups.flora or groups.sapling or groups.mushroom
 		or name:find("tallgrass", 1, true) or name:find("fern", 1, true)) then kind = "plant"
 	elseif name:find("^mcl_core:dirt") or name == "mcl_core:podzol" or name == "mcl_core:coarse_dirt"
 		or name == "mcl_core:mycelium" then kind = "soil"

@@ -5,7 +5,7 @@ minetest = {get_modpath = function() return "." end}
 local names = {"air", "mcl_core:stone", "mcl_core:tree", "mcl_core:leaves", "mcl_core:water_source",
 	"mcl_flowers:tallgrass", "mcl_core:bedrock", "mcl_core:cobble", "mcl_nether:obsidian_x",
 	"mcl_portals:portal_frame", "mcl_chests:chest", "mcl_core:dirt", "mcl_core:vine_x", "mcl_fences:fence", "mcl_core:snow", "mcl_core:snow_3", "mcl_core:snowblock",
-	"mcl_bamboo:bamboo", "mcl_core:cactus", "mcl_core:vine", "mcl_bamboo:bamboo_plank", "mcl_flowers:double_fern_top", "mcl_flowers:double_fern", "mcl_cocoas:cocoa_3", "ignore"}
+	"mcl_bamboo:bamboo", "mcl_core:cactus", "mcl_core:vine", "mcl_bamboo:bamboo_plank", "mcl_flowers:double_fern_top", "mcl_flowers:double_fern", "mcl_cocoas:cocoa_3", "mcl_mushrooms:mushroom_red", "ignore"}
 local ids = {}
 for i, n in ipairs(names) do ids[n] = i end
 names[99] = "ignore"; ids.ignore = 99
@@ -29,6 +29,7 @@ local registered = {
 	["mcl_core:cactus"] = {walkable = true}, ["mcl_core:vine"] = {walkable = false},
 	["mcl_flowers:double_fern_top"] = {walkable = false, groups = {plant = 1, double_plant = 2}},
 	["mcl_flowers:double_fern"] = {walkable = false, groups = {plant = 1, double_plant = 1}},
+	["mcl_mushrooms:mushroom_red"] = {walkable = false, groups = {mushroom = 1, attached_node = 1}},
 	["mcl_cocoas:cocoa_3"] = {walkable = true, groups = {cocoa = 3, attached_node_facedir = 1}},
 }
 
@@ -339,8 +340,23 @@ put(0, 7, 0, "mcl_flowers:double_fern_top") -- on the leaf at (0, 6, 0)
 put(-2, 7, 0, "mcl_flowers:double_fern_top") -- on a leaf too
 put(10, 1, 10, "mcl_flowers:double_fern"); put(10, 2, 10, "mcl_flowers:double_fern_top")
 stats = fragments.clear_trees({box(-1, 0, -1, 1, 6, 1)}, nil, engine())
-assert(stats.plant_tops == 2, "two floating tops removed, got " .. stats.plant_tops)
+assert(stats.plants == 2, "two floating tops removed, got " .. stats.plants)
 assert(at(0, 7, 0) == nil and at(-2, 7, 0) == nil and at(10, 2, 10) == "mcl_flowers:double_fern_top", "the whole fern stays")
+
+-- What stands on a fallen log goes with it (#345): VoxeLibre puts mushrooms there. Both
+-- halves of a tall plant go too. A mushroom on the ground, or on a log that stays, is kept.
+map = {}
+for x = 0, 3 do put(x, 0, 0, "mcl_core:stone"); put(x, 1, 0, "mcl_core:tree") end
+put(1, 2, 0, "mcl_mushrooms:mushroom_red"); put(2, 2, 0, "mcl_mushrooms:mushroom_red")
+put(3, 2, 0, "mcl_flowers:double_fern"); put(3, 3, 0, "mcl_flowers:double_fern_top")
+put(0, 0, 2, "mcl_core:stone"); put(0, 1, 2, "mcl_mushrooms:mushroom_red")
+put(30, 0, 0, "mcl_core:stone"); put(30, 1, 0, "mcl_core:tree"); put(30, 2, 0, "mcl_mushrooms:mushroom_red")
+stats = fragments.clear_trees({box(-1, 0, -1, 4, 6, 3)}, nil, engine())
+assert(stats.plants == 4, "two mushrooms and a tall fern removed, got " .. stats.plants)
+assert(at(1, 1, 0) == nil and at(1, 2, 0) == nil and at(2, 2, 0) == nil and at(3, 2, 0) == nil and at(3, 3, 0) == nil,
+	"nothing floats where the log was")
+assert(at(0, 1, 2) == "mcl_mushrooms:mushroom_red", "a mushroom on the ground stays")
+assert(at(30, 2, 0) == "mcl_mushrooms:mushroom_red", "a mushroom on a log that stays is kept")
 
 -- Floating remains of trees (#232). A tall tree is a capped fill, which clips to the zone and
 -- leaves the part above it standing in the air: trunk with no ground, canopy with no trunk.
