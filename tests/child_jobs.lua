@@ -75,7 +75,9 @@ local function validate_jobsite(self)
 end
 
 local searches = 0
+local vanilla_failure
 local function vanilla_custom(self)
+	if vanilla_failure then error(vanilla_failure, 0) end
 	if not validate_jobsite(self) and (self._profession == "unemployed" or has_traded(self)) then
 		searches = searches + 1
 		-- Standing beside every workstation: take the first it asks for.
@@ -271,5 +273,28 @@ for _ = 1, 3 do entity_def.do_custom(grown, 1) end
 grown.child = false
 assert(cleric.employ(grown, pulpit), "a grown child can become a cleric")
 assert(claimed_by(pulpit) == "grown")
+
+-- An error in vanilla's call still takes the stand-in back and reaches the
+-- caller unchanged (#352).
+reset()
+local marker = {}
+vanilla_failure = marker
+local hurt = make_villager("hurt", {child = true})
+local ok, err = pcall(entity_def.do_custom, hurt, 1)
+vanilla_failure = nil
+assert(not ok and err == marker, "the error must propagate unchanged")
+assert(hurt._trades == nil)
+
+-- Activation drops a stand-in an earlier version saved (both forms) and keeps
+-- a real trade list (#352).
+local real = "return {{traded_once = true, tier = 0, wanted = {'mcl_core:emerald'}}}"
+local stale = make_villager("stale", {_trades = "return {{traded_once = true, tier = 0}}"})
+local stale_old = make_villager("stale-old", {_trades = "return {{traded_once = true}}"})
+local traded = make_villager("traded", {_profession = "farmer", _trades = real})
+for _, villager in ipairs({stale, stale_old, traded}) do
+	entity_def.on_activate(villager, "", 0)
+end
+assert(stale._trades == nil and stale_old._trades == nil)
+assert(traded._trades == real)
 
 print("child job tests passed")

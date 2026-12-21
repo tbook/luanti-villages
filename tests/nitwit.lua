@@ -8,6 +8,7 @@ local function key(pos)
 end
 
 minetest = {
+	get_modpath = function() return "." end,
 	deserialize = function(text)
 		local chunk = (loadstring or load)(text)
 		return chunk and chunk()
@@ -159,6 +160,20 @@ def.do_custom(unemployed, 0.1)
 assert(seen_trades == nil)
 assert(unemployed._profession == "farmer")
 assert(claims[key(composter)] == "e1")
+
+-- An error in vanilla's call still puts the real list back and reaches the
+-- caller unchanged (#352).
+reset()
+local marker = {}
+local failing = {do_custom = function() error(marker, 0) end}
+dofile("nitwit.lua")(failing)
+local broken = {_id = "n6", _profession = "nitwit", _trades = "left-by-another-mod"}
+local ok, err = pcall(failing.do_custom, broken, 0.1)
+assert(not ok and err == marker, "the error must propagate unchanged")
+assert(broken._trades == "left-by-another-mod")
+local bare = {_id = "n7", _profession = "nitwit"}
+ok, err = pcall(failing.do_custom, bare, 0.1)
+assert(not ok and err == marker and bare._trades == nil)
 
 -- A fisherman's trades reach vanilla as they are; fisherman.lua's own guard
 -- (#70) handles its teardown, not this one.

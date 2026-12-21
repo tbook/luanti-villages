@@ -24,6 +24,7 @@ their jobsite lose it, so vanilla demotes them.
 | `farmer.lua` | Farmer visits to crops near a claimed composter |
 | `fisherman.lua` | Water-based fisherman profession, the fishing loop, and the bobber and rod entities |
 | `nitwit.lua` | Keeps nitwits from being demoted to unemployed by VoxeLibre's jobsite check |
+| `trade_stand_in.lua` | The stand-in trade list that `fisherman.lua`, `child_jobs.lua` and `nitwit.lua` show vanilla during its `do_custom`. It is taken back even when the call errors, and a saved stand-in is dropped on activation (#352) |
 | `keeper.lua` | Tavern keeper role, which is a butcher underneath and claims a jukebox, plus its menu and hours |
 | `music.lua` | On holidays the keeper on duty plays the jukebox's disc (or the day's default record when it holds none) from dinner to close, started per player in hearing range (#187) |
 | `tavern.lua` | The evening tavern visit and keeper takeover |

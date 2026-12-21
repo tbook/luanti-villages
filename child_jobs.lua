@@ -19,9 +19,7 @@
 -- Nitwits are left alone: they are born that way and have no job to take
 -- (nitwit.lua already keeps them from searching).
 local core = minetest
-
--- A trade list with one traded entry, in the form core.deserialize reads.
-local TRADED = "return {{traded_once = true, tier = 0}}"
+local trade_stand_in = dofile(core.get_modpath("living_villages") .. "/trade_stand_in.lua")
 
 local M = {}
 
@@ -81,10 +79,7 @@ function M.install(def)
 			return original_custom(self, dtime)
 		end
 		M.make_generic(self)
-		self._trades = TRADED
-		local result = original_custom(self, dtime)
-		self._trades = nil
-		return result
+		return trade_stand_in.run(self, original_custom, self, dtime)
 	end
 end
 

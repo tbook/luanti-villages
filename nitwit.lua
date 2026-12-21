@@ -16,9 +16,7 @@
 -- hidden; whatever `_trades` held is put back afterwards, and nothing is saved
 -- mid-step.
 local core = minetest
-
--- A trade list with one traded entry, in the form core.deserialize reads.
-local TRADED = "return {{traded_once = true}}"
+local trade_stand_in = dofile(core.get_modpath("living_villages") .. "/trade_stand_in.lua")
 
 return function(def)
 	local original_custom = def.do_custom
@@ -27,10 +25,6 @@ return function(def)
 		if self._profession ~= "nitwit" then
 			return original_custom(self, dtime)
 		end
-		local trades = self._trades
-		self._trades = TRADED
-		local result = original_custom(self, dtime)
-		self._trades = trades
-		return result
+		return trade_stand_in.run(self, original_custom, self, dtime)
 	end
 end
