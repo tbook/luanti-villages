@@ -292,6 +292,7 @@ core.register_on_mods_loaded(function()
 	local original_head_bone_position = def.head_bone_position
 	local original_activate = def.on_activate
 	local original_custom = def.do_custom
+	local trade_stand_in = dofile(core.get_modpath("living_villages") .. "/trade_stand_in.lua")
 	local original_die = def.on_die
 	local original_animation = def.set_animation or mcl_mobs.mob_class.set_animation
 	local original_staticdata = def.get_staticdata or mcl_mobs.mob_class.get_staticdata
@@ -460,6 +461,9 @@ core.register_on_mods_loaded(function()
 
 	def.on_activate = function(self, staticdata, dtime)
 		local result = original_activate(self, staticdata, dtime)
+		-- Saved fields are copied onto self inside original_activate, so
+		-- `_trades` is only there now (#352).
+		trade_stand_in.repair(self)
 		if not self.object:get_pos() then return result end
 		if resolve_duplicate(self) then return result end
 		self._villages_sleeping = nil

@@ -205,6 +205,62 @@ do
 	assert(#searches == 1 and searches[1] == "own")
 end
 
+-- 1d. (#352) An error in vanilla's call still takes the stand-in back, puts
+-- the profession back, and reaches the caller unchanged (mcl_mobs logs it).
+do
+	local marker = {}
+	local def = new_def(function(self)
+		self._profession = "unemployed" -- remove_job, then the error
+		error(marker, 0)
+	end)
+	dofile("fisherman.lua")(def)
+	local f = {_id = "e1", _villages_fisherman = true, _profession = "fisherman", _trades = nil}
+	local ok, err = pcall(def.do_custom, f, 0.1)
+	assert(not ok and err == marker, "the error must propagate unchanged")
+	assert(f._trades == nil and f._profession == "fisherman")
+	local real = "return {{traded_once = true, tier = 2}}"
+	local traded = {_id = "e2", _villages_fisherman = true, _profession = "fisherman", _trades = real}
+	ok, err = pcall(def.do_custom, traded, 0.1)
+	assert(not ok and err == marker and traded._trades == real)
+end
+
+-- 1e. (#352) Vanilla's unlock_trades compares each trade's tier with
+-- _max_trade_tier, which an untraded fisherman lacks until its first
+-- right-click. The wrapped call must not hit that comparison.
+do
+	local function unlock_trades(self)
+		local trades = self._trades and minetest.deserialize(self._trades)
+		for _, trade in pairs(type(trades) == "table" and trades or {}) do
+			local _too_high = trade.tier > self._max_trade_tier
+		end
+	end
+	local def = new_def(unlock_trades)
+	dofile("fisherman.lua")(def)
+	local f = {_id = "e3", _villages_fisherman = true, _profession = "fisherman", _jobsite = {x = 5, y = 0, z = 5}}
+	def.do_custom(f, 0.1)
+	assert(f._trades == nil and f._profession == "fisherman")
+end
+
+-- 1f. (#352) Vanilla gets exactly (self, dtime) and its return value comes
+-- back, false included, with or without a stand-in.
+do
+	local got, ret
+	local def = new_def(function(self, dtime)
+		got = {self = self, dtime = dtime}
+		return ret
+	end)
+	dofile("fisherman.lua")(def)
+	local f = {_id = "g1", _villages_fisherman = true, _profession = "fisherman", _jobsite = {x = 5, y = 0, z = 5}}
+	ret = false
+	assert(def.do_custom(f, 0.25) == false)
+	assert(got.self == f and got.dtime == 0.25)
+	local real = "return {{traded_once = true, tier = 2}}"
+	local traded = {_id = "g2", _villages_fisherman = true, _profession = "fisherman", _trades = real}
+	ret = "done"
+	assert(def.do_custom(traded, 0.5) == "done")
+	assert(got.self == traded and got.dtime == 0.5)
+end
+
 -- 1. An untraded fallback fisherman with no nearby workstation is knocked to
 -- "unemployed" by remove_job and never re-employed; profession and trades
 -- are restored, and there is no stray jobsite to leak.
