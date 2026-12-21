@@ -75,8 +75,10 @@ local function validate_jobsite(self)
 end
 
 local searches = 0
-local vanilla_failure
-local function vanilla_custom(self)
+local vanilla_failure, vanilla_return, vanilla_args
+local function vanilla_custom(self, dtime)
+	vanilla_args = {self = self, dtime = dtime}
+	if vanilla_return ~= nil then return vanilla_return end
 	if vanilla_failure then error(vanilla_failure, 0) end
 	if not validate_jobsite(self) and (self._profession == "unemployed" or has_traded(self)) then
 		searches = searches + 1
@@ -276,6 +278,18 @@ for _ = 1, 3 do entity_def.do_custom(grown, 1) end
 grown.child = false
 assert(cleric.employ(grown, pulpit), "a grown child can become a cleric")
 assert(claimed_by(pulpit) == "grown")
+
+-- Vanilla gets exactly (self, dtime), and its return value comes back, false
+-- included (#352).
+reset()
+local probe = make_villager("probe", {child = true})
+vanilla_return = false
+assert(entity_def.do_custom(probe, 0.25) == false, "false must come back")
+assert(vanilla_args.self == probe and vanilla_args.dtime == 0.25, "vanilla gets (self, dtime)")
+vanilla_return = "done"
+assert(entity_def.do_custom(probe, 0.5) == "done")
+assert(vanilla_args.self == probe and vanilla_args.dtime == 0.5)
+vanilla_return = nil
 
 -- An error in vanilla's call still takes the stand-in back and reaches the
 -- caller unchanged (#352).

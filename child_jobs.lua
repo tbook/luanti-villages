@@ -79,7 +79,7 @@ function M.install(def)
 			return original_custom(self, dtime)
 		end
 		M.make_generic(self)
-		return trade_stand_in.run(self, original_custom, self, dtime)
+		return trade_stand_in.run(self, original_custom, dtime)
 	end
 end
 

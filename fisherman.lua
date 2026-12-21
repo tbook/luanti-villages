@@ -449,7 +449,7 @@ return function(def)
 		local stand_in = not has_traded(trades)
 		local ok, result
 		if stand_in then
-			ok, result = pcall(trade_stand_in.run, self, original_custom, self, dtime)
+			ok, result = pcall(trade_stand_in.run, self, original_custom, dtime)
 		else
 			ok, result = pcall(original_custom, self, dtime)
 		end

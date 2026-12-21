@@ -241,6 +241,26 @@ do
 	assert(f._trades == nil and f._profession == "fisherman")
 end
 
+-- 1f. (#352) Vanilla gets exactly (self, dtime) and its return value comes
+-- back, false included, with or without a stand-in.
+do
+	local got, ret
+	local def = new_def(function(self, dtime)
+		got = {self = self, dtime = dtime}
+		return ret
+	end)
+	dofile("fisherman.lua")(def)
+	local f = {_id = "g1", _villages_fisherman = true, _profession = "fisherman", _jobsite = {x = 5, y = 0, z = 5}}
+	ret = false
+	assert(def.do_custom(f, 0.25) == false)
+	assert(got.self == f and got.dtime == 0.25)
+	local real = "return {{traded_once = true, tier = 2}}"
+	local traded = {_id = "g2", _villages_fisherman = true, _profession = "fisherman", _trades = real}
+	ret = "done"
+	assert(def.do_custom(traded, 0.5) == "done")
+	assert(got.self == traded and got.dtime == 0.5)
+end
+
 -- 1. An untraded fallback fisherman with no nearby workstation is knocked to
 -- "unemployed" by remove_job and never re-employed; profession and trades
 -- are restored, and there is no stray jobsite to leak.

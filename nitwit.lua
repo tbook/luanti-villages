@@ -25,6 +25,6 @@ return function(def)
 		if self._profession ~= "nitwit" then
 			return original_custom(self, dtime)
 		end
-		return trade_stand_in.run(self, original_custom, self, dtime)
+		return trade_stand_in.run(self, original_custom, dtime)
 	end
 end

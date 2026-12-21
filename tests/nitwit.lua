@@ -175,6 +175,24 @@ local bare = {_id = "n7", _profession = "nitwit"}
 ok, err = pcall(failing.do_custom, bare, 0.1)
 assert(not ok and err == marker and bare._trades == nil)
 
+-- Vanilla gets exactly (self, dtime), and its return value comes back, false
+-- included (#352).
+do
+	local got, ret
+	local probe = {do_custom = function(self, dtime)
+		got = {self = self, dtime = dtime}
+		return ret
+	end}
+	dofile("nitwit.lua")(probe)
+	local n = {_id = "n8", _profession = "nitwit"}
+	ret = false
+	assert(probe.do_custom(n, 0.25) == false)
+	assert(got.self == n and got.dtime == 0.25)
+	ret = "done"
+	assert(probe.do_custom(n, 0.5) == "done")
+	assert(got.self == n and got.dtime == 0.5)
+end
+
 -- A fisherman's trades reach vanilla as they are; fisherman.lua's own guard
 -- (#70) handles its teardown, not this one.
 reset()
