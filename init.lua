@@ -460,9 +460,10 @@ core.register_on_mods_loaded(function()
 	end
 
 	def.on_activate = function(self, staticdata, dtime)
-		-- Before anything reads this villager's trades (#352).
-		trade_stand_in.repair(self)
 		local result = original_activate(self, staticdata, dtime)
+		-- Saved fields are copied onto self inside original_activate, so
+		-- `_trades` is only there now (#352).
+		trade_stand_in.repair(self)
 		if not self.object:get_pos() then return result end
 		if resolve_duplicate(self) then return result end
 		self._villages_sleeping = nil

@@ -447,18 +447,16 @@ return function(def)
 		-- tier 0 and nothing locked so do_work's unlock_trades, which reads
 		-- both, passes over it.
 		local stand_in = not has_traded(trades)
-		local result
-		local ok, err = pcall(function()
-			if stand_in then
-				result = trade_stand_in.run(self, original_custom, self, dtime)
-			else
-				result = original_custom(self, dtime)
-			end
-		end)
+		local ok, result
+		if stand_in then
+			ok, result = pcall(trade_stand_in.run, self, original_custom, self, dtime)
+		else
+			ok, result = pcall(original_custom, self, dtime)
+		end
 		if not ok then
 			-- Restored below only on a normal return; the stand-in is already undone.
 			self._profession = profession
-			error(err, 0)
+			error(result, 0)
 		end
 
 		-- Fisherman is for life: always restore the profession and its

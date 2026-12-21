@@ -98,7 +98,10 @@ local entity_def = {
 	head_swivel = "head.control",
 	head_bone_position = {x = 0, y = 6.3, z = 0},
 	do_custom = vanilla_custom,
-	on_activate = function() end,
+	-- As mcl_mobs' mob_activate: the saved fields are copied onto self.
+	on_activate = function(self, staticdata)
+		for k, v in pairs(minetest.deserialize(staticdata) or {}) do self[k] = v end
+	end,
 }
 minetest = {
 	get_mod_storage = function() return {} end,
@@ -285,16 +288,21 @@ vanilla_failure = nil
 assert(not ok and err == marker, "the error must propagate unchanged")
 assert(hurt._trades == nil)
 
--- Activation drops a stand-in an earlier version saved (both forms) and keeps
--- a real trade list (#352).
-local real = "return {{traded_once = true, tier = 0, wanted = {'mcl_core:emerald'}}}"
-local stale = make_villager("stale", {_trades = "return {{traded_once = true, tier = 0}}"})
-local stale_old = make_villager("stale-old", {_trades = "return {{traded_once = true}}"})
-local traded = make_villager("traded", {_profession = "farmer", _trades = real})
-for _, villager in ipairs({stale, stale_old, traded}) do
-	entity_def.on_activate(villager, "", 0)
+-- Activation drops a stand-in an earlier version saved, in either form, and
+-- keeps a real trade list (#352). The lists arrive through staticdata, as
+-- they do in the game, not preset on the villager.
+local function saved(trades)
+	return ("return {_trades = %q}"):format(trades)
 end
-assert(stale._trades == nil and stale_old._trades == nil)
-assert(traded._trades == real)
+local real = "return {{traded_once = true, tier = 0, wanted = {'mcl_core:emerald'}}}"
+local stale = make_villager("stale")
+entity_def.on_activate(stale, saved("return {{traded_once = true, tier = 0}}"), 0)
+local stale_old = make_villager("stale-old")
+entity_def.on_activate(stale_old, saved("return {{traded_once = true}}"), 0)
+local traded = make_villager("traded")
+entity_def.on_activate(traded, saved(real), 0)
+assert(stale._trades == nil, "a saved tier-0 stand-in is dropped")
+assert(stale_old._trades == nil, "a saved nitwit stand-in is dropped")
+assert(traded._trades == real, "a real traded list is kept")
 
 print("child job tests passed")
