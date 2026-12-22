@@ -197,14 +197,15 @@ end
 -- Read the area once, with a single VoxelManip pass, and return
 -- lookup(x, z) -> {y, name, liquid, surface_y, material} or nil outside the area.
 -- - y, name: the top solid or liquid node of the column, whatever its material
---   (a tree's leaves, a cave floor under an open shaft, the water of a pond)
+--   (a tree's leaves, a cave floor under an open shaft, the water of a pond), but
+--   not a cocoa pod, which hangs on a trunk and is never ground (#355)
 -- - liquid: whether that top node is liquid
 -- - ground_y, ground_name, ground_liquid: the same, but skipping leaves, which
 --   nobody stands on (#142 measures holes by it)
 -- - base_y, base_name, base_liquid: the same again, but skipping what grows out of
 --   the ground too (a trunk, a cactus, bamboo), so a tree is not a peak (#155)
 -- - surface_y, material: the highest node in settlements.surface_mat that
---   find_surface would accept: air, a plant, a trunk or snow above it, and no
+--   find_surface would accept: air, a plant, a trunk, a cocoa pod or snow above it, and no
 --   leaves below it. nil where the column has none (a shaft, a pond bed)
 -- - overhang: true when surface_y (or base_y, where growth hides the surface) is only a thin slab over air (see OVERHANG_*), so
 --   it is not the column's ground (#209)
@@ -226,12 +227,15 @@ function M.heights(area, surface_materials, engine, partial)
 			local name = engine.get_name_from_content_id(id)
 			local def = engine.registered_nodes[name]
 			local liquid = M.is_liquid(def)
+			-- A cocoa pod hangs on a trunk and is never ground (#355): not solid here.
+			local pod = (def and def.groups and (def.groups.cocoa or 0) > 0) or false
 			t = {
 				def = def,
 				name = name,
-				solid_or_liquid = id ~= engine.CONTENT_AIR and (liquid or (def and def.walkable) or false) or false,
+				solid_or_liquid = id ~= engine.CONTENT_AIR and (liquid or (def and def.walkable) or false) and not pod or false,
 				liquid = liquid,
 				open = open_above(name),
+				pod = pod,
 				stalk = M.is_growth(name, def),
 				leaves = name:find("leaves", 1, true) ~= nil,
 				growth = (def and def.groups and def.groups.tree ~= nil) or name:find("tree", 1, true) ~= nil
@@ -274,7 +278,7 @@ function M.heights(area, surface_materials, engine, partial)
 					local below = below_id and trait(below_id) or nil
 					-- A snow layer with air under it floats (its tree is gone): not ground.
 					local floating = t.name == "mcl_core:snow" and below_id == engine.CONTENT_AIR
-					if (not above or above.open or above.stalk) and not (below and below.leaves) and not floating then
+					if (not above or above.open or above.stalk or above.pod) and not (below and below.leaves) and not floating then
 						column.surface_y, column.material = y, t.name
 					end
 				end

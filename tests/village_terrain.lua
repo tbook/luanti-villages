@@ -6,7 +6,7 @@ local function vec(x, y, z) return {x = x, y = y, z = z} end
 local names = {"air", "mcl_core:stone", "mcl_core:dirt", "mcl_core:dirt_with_grass", "mcl_core:water_source",
 	"mcl_core:tree", "mcl_core:leaves", "mcl_core:sand", "mcl_flowers:tallgrass", "mcl_core:snow", "mcl_core:cactus",
 	"mcl_bamboo:bamboo", "mcl_bamboo:bamboo_plank", "mcl_farming:sweet_berry_bush_3", "mcl_flowers:peony", "mcl_flowers:peony_top",
-	"mcl_core:deadbush", "mcl_core:reeds"}
+	"mcl_core:deadbush", "mcl_core:reeds", "mcl_cocoas:cocoa_1"}
 local ids = {}
 for i, n in ipairs(names) do ids[n] = i end
 local ignore_id = 99
@@ -23,6 +23,7 @@ local registered = {
 	["mcl_farming:sweet_berry_bush_3"] = {walkable = false, liquidtype = "source", groups = {plant = 1, sweet_berry = 1}},
 	["mcl_flowers:peony"] = {walkable = false, groups = {plant = 1}}, ["mcl_flowers:peony_top"] = {walkable = false},
 	["mcl_core:deadbush"] = {walkable = false}, ["mcl_core:reeds"] = {walkable = true},
+	["mcl_cocoas:cocoa_1"] = {walkable = true, groups = {cocoa = 1}},
 }
 
 -- A fake map: flat grass at y=10, a hill (top 14) at x=3..4, a shaft down to a
@@ -182,6 +183,16 @@ local snow_lookup = assert(terrain.heights({minp = vec(0, 0, 0), maxp = vec(11, 
 assert(snow_lookup(2, 0).surface_y == 11, "snow lying on grass is still a surface")
 assert(snow_lookup(7, 0).surface_y == 10, "a floating snow layer is not, the grass under it is")
 map["7,16,0"] = nil
+
+-- A cocoa pod left on a trunk hangs above the ground: it is not ground and not a top (#355).
+map["7,11,0"] = "mcl_cocoas:cocoa_1"
+local pod_lookup = assert(terrain.heights({minp = vec(0, 0, 0), maxp = vec(11, 20, 1)}, surface))
+local pod_column = pod_lookup(7, 0)
+assert(pod_column.y == 10 and pod_column.ground_y == 10 and pod_column.base_y == 10,
+	"a cocoa pod above the ground is not ground: the column reads the grass")
+assert(pod_column.base_name == "mcl_core:dirt_with_grass" and pod_column.surface_y == 10,
+	"the grass under a pod is the surface: a pod is open space above it")
+map["7,11,0"] = nil
 
 local failed, why = terrain.heights({minp = vec(10, 0, 0), maxp = vec(13, 20, 1)}, surface)
 assert(failed == nil and why:find("unloaded"), "unloaded area refuses to read")
