@@ -85,6 +85,8 @@ ordinary stairs and wooden doors. Iron doors still block them.
 
 - [VoxeLibre](https://content.luanti.org/packages/wuzzy/mineclone2/) 0.92.3. Other versions
   may work but haven't been tested.
+- Mineclonia is **not supported**. The mod logs an error and turns itself off there.
+  [Issue #357](https://github.com/tbook/luanti-villages/issues/357) tracks support for it.
 - These VoxeLibre mods: `mobs_mc`, `mcl_beds`, `mcl_villages`,
   `mcl_decor`, and `mcl_itemframes`.
 - Optional: `doc_identifier` (the Lookup Tool) and `mcl_fishing`.
