@@ -1,6 +1,17 @@
 -- Keep VoxeLibre's villager AI, trades, and bed ownership. Add a sleeping pose
 -- adapted from Mineclonia and bed-limited village births.
 local core = minetest
+
+-- Mineclonia has the same mod names but different villager trades, pathfinding and
+-- village generation, and crashes with this mod (#357). The title is checked too:
+-- the id is the game's directory name, which a server may have changed.
+local game = core.get_game_info and core.get_game_info() or {}
+if ((game.id or "") .. " " .. (game.title or "")):lower():find("mineclonia", 1, true) then
+	core.log("error", "[living_villages] Mineclonia is not supported; Living Villages is disabled. "
+		.. "It needs VoxeLibre. See https://github.com/tbook/luanti-villages/issues/357")
+	return
+end
+
 local common = dofile(core.get_modpath("living_villages") .. "/common.lua")
 local is_sleep_time = common.is_sleep_time
 local is_standing_space = common.is_standing_space
