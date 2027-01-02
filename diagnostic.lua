@@ -628,6 +628,24 @@ local function follow_status(villager, pos)
 	return what
 end
 
+-- Jobless villagers visit workers (shopping.lua, #359).
+local function shopping_status(villager)
+	local st = villager._villages_shopping
+	local customer = villager._villages_customer
+	local text
+	if st then
+		local worker = st.worker
+		text = st.phase and (st.phase .. (worker and (" worker " .. tostring(worker._id)) or ""))
+			or string.format("wandering, next visit in %.0f s", math.max(0, (st.next_at or 0) - (st.t or 0)))
+	else
+		text = "no"
+	end
+	if customer and customer.until_time >= core.get_gametime() then
+		text = text .. "; customer " .. tostring(customer.id) .. (customer.browsing and " (browsing)" or " (on its way)")
+	end
+	return text
+end
+
 local function show(player, villager)
 	local bed_ok = bed_status(villager) == "valid claim"
 	local job_ok = status_of_claim(villager._jobsite, villager._id, "jobsite") == "valid claim"
@@ -644,6 +662,7 @@ local function show(player, villager)
 		"State: " .. (villager.state or "none") .. "    Order: " .. (villager.order or "none"),
 		"Sleep pose: " .. (villager._villages_sleeping and "yes" or "no"),
 		"Following: " .. follow_status(villager, pos),
+		"Shopping: " .. shopping_status(villager),
 		"Position: " .. pos_string(pos),
 		"Visual: " .. visual_status(villager),
 		"",

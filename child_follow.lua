@@ -56,8 +56,6 @@ local BACKOFF_BASE, BACKOFF_MAX = 5, 60
 local TRIP_BASE, TRIP_PER_NODE, TRIP_MAX = 20, 1.5, 90
 -- With no adult: about the bed, and at most this far to a spot outside.
 local HOME_RADIUS = 10
-local OUTSIDE_RINGS = {4, 7, 10, 13}
-local ROOF_HEIGHT = 8
 
 -- Session-only fields (the wander anchor is this module's for a child).
 local FIELDS = {"_villages_child_follow", "_villages_wander_anchor", "_villages_hurry"}
@@ -90,35 +88,7 @@ local function bedtime(self)
 	return stage == "home" or stage == "sleep"
 end
 
--- Nothing solid or built over the villager's head: out of doors.
-local function outdoors(pos)
-	local feet = common.feet_node(pos)
-	for dy = 2, ROOF_HEIGHT do
-		local node = core.get_node_or_nil({x = math.floor(pos.x + 0.5), y = feet + dy, z = math.floor(pos.z + 0.5)})
-		if node and node.name ~= "air" then return false end
-	end
-	return true
-end
-
--- A spot outside, to walk to from a room: the first of a few rings round the child.
-local function outside_spot(pos)
-	local feet = common.feet_node(pos)
-	local start = math.random() * 2 * math.pi
-	for _, ring in ipairs(OUTSIDE_RINGS) do
-		for i = 0, 7 do
-			local angle = start + i * math.pi / 4
-			local x = math.floor(pos.x + math.cos(angle) * ring + 0.5)
-			local z = math.floor(pos.z + math.sin(angle) * ring + 0.5)
-			for dy = 1, -3, -1 do
-				local cell = {x = x, y = feet + dy, z = z}
-				if common.is_standing_space(cell) then
-					if outdoors(cell) then return cell end
-					break
-				end
-			end
-		end
-	end
-end
+local outdoors, outside_spot = common.outdoors, common.outside_spot
 
 local function same(a, b)
 	return a and b and a.x == b.x and a.y == b.y and a.z == b.z

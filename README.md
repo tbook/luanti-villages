@@ -30,6 +30,18 @@ Mod developers can query newly generated village destinations through the
   of doors first if it is indoors. At bedtime it goes to its own bed. Setting:
   `living_villages_child_follow`.
 
+### Shopping
+
+- In the work stage, jobless adults and nitwits now and then visit a villager who is at work.
+  After wandering for 30 to 90 seconds a shopper picks a worker within 40 nodes of its bed
+  that stands at its claimed workstation, is not trading and has no other customer, walks up
+  to about 3 nodes away and faces it for 10 to 25 seconds, with the worker turning to face
+  back. It then walks to a spot out of doors near its own bed and wanders until its next visit. Atmosphere only: nothing
+  changes hands and the worker's trades are untouched.
+- Finding a job, the end of the work stage, or the worker leaving, dying or trading ends the
+  visit at once. A failed or overlong walk backs off and tries another worker. Nothing is
+  saved. Setting: `living_villages_shopping`.
+
 ### Fishermen
 
 - An unemployed villager that has a bed but can't reach a workstation becomes a fisherman
