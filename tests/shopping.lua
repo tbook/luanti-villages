@@ -78,6 +78,7 @@ local function villager(x, z, extra)
 		table.insert(gopaths, {self = s, target = target})
 		if answer then
 			s.state = "gowp"
+			s._villages_follow = {route_field = "_villages_goto_route"}
 			s._villages_goto_route = {status = "travelling", goal = {x = math.floor(target.x + 0.5),
 				y = math.floor(target.y + 0.5), z = math.floor(target.z + 0.5)}}
 		end
@@ -131,7 +132,7 @@ end
 local function arrive(s)
 	local goal = gopaths[#gopaths].target
 	s.pos = {x = goal.x, y = -0.49, z = goal.z}
-	s.state, s._villages_goto_route = "stand", nil
+	s.state, s._villages_goto_route, s._villages_follow = "stand", nil, nil
 	tick(s, 1)
 end
 
@@ -149,6 +150,7 @@ do
 	-- Not in reach yet: the same trip, no new one.
 	tick(s, 3)
 	assert(#gopaths == 1, "no second trip while walking")
+	assert(s.state == "gowp" and s._villages_goto_route and s._villages_follow, "the walk survives its own follow flag")
 	-- Within 3 nodes and in sight: browsing, the trip stopped.
 	s.pos = {x = 7.5, y = -0.49, z = 0}
 	tick(s, 1)
@@ -355,6 +357,9 @@ do
 	local s = shopper(-25, 0)
 	local trips = browse(s)
 	assert(s._villages_shopping.phase == "leave" and #gopaths == trips + 1, "it walks home after browsing")
+	tick(s, 3)
+	assert(s._villages_shopping.phase == "leave" and s.state == "gowp" and s._villages_goto_route,
+		"the walk home survives several ticks")
 	local goal = gopaths[#gopaths].target
 	assert(math.abs(goal.x + 25) <= 14 and math.abs(goal.z) <= 14, "to a spot near its bed")
 	assert(w._villages_customer == nil, "the worker is free as browsing ends")

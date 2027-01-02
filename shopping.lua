@@ -55,11 +55,12 @@ local HOLD_SECONDS = 10
 -- the kinds of villager that shop.
 local NOT_WORKERS = {fisherman = true, shepherd = true, nitwit = true, unemployed = true, [""] = true}
 local SHOPPERS = {nitwit = true, unemployed = true, [""] = true}
--- Other modules' errands and holds, which a visit never takes over.
+-- Other modules' errands and holds, which a visit never takes over. (Not
+-- _villages_follow: follower.lua sets it on every planned walk, this one's too.)
 local BUSY = {
 	"_villages_church", "_villages_seat", "_villages_seated_at", "_villages_meal",
 	"_villages_fish_session", "_villages_fish_target", "_villages_farm_target", "_villages_keeper_target",
-	"_villages_follow", "_villages_keeper", "_villages_sleeping", "_villages_market_session",
+	"_villages_keeper", "_villages_sleeping", "_villages_market_session",
 	"_villages_fisherman", "_villages_tavern_target", "_villages_well", "_villages_bell",
 	"_villages_bell_hangout", "_villages_talk", "_villages_herding",
 }
