@@ -90,3 +90,7 @@ living_villages_conversation (Villagers converse) bool true
 # From waking until bedtime, children follow an adult villager about, running to catch
 # up and wandering near it (#92). Off leaves children wandering by their beds.
 living_villages_child_follow (Children follow adults) bool true
+
+# In the work stage, jobless adults and nitwits now and then walk to a working villager at
+# its workstation and stand facing it for a few seconds (#359). Atmosphere only.
+living_villages_shopping (Jobless villagers visit workers) bool true

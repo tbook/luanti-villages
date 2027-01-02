@@ -437,4 +437,36 @@ M = {
 		self._villages_morning = {day = core.get_day_count and core.get_day_count() or 0, place = place}
 	end,
 }
+-- Nothing solid or built over the villager's head: out of doors.
+local ROOF_HEIGHT = 8
+function M.outdoors(pos)
+	local feet = M.feet_node(pos)
+	for dy = 2, ROOF_HEIGHT do
+		local node = core.get_node_or_nil({x = math.floor(pos.x + 0.5), y = feet + dy, z = math.floor(pos.z + 0.5)})
+		if node and node.name ~= "air" then return false end
+	end
+	return true
+end
+
+-- A spot outside, to walk to from a room: the first of a few rings round `pos`.
+local OUTSIDE_RINGS = {4, 7, 10, 13}
+function M.outside_spot(pos)
+	local feet = M.feet_node(pos)
+	local start = math.random() * 2 * math.pi
+	for _, ring in ipairs(OUTSIDE_RINGS) do
+		for i = 0, 7 do
+			local angle = start + i * math.pi / 4
+			local x = math.floor(pos.x + math.cos(angle) * ring + 0.5)
+			local z = math.floor(pos.z + math.sin(angle) * ring + 0.5)
+			for dy = 1, -3, -1 do
+				local cell = {x = x, y = feet + dy, z = z}
+				if M.is_standing_space(cell) then
+					if M.outdoors(cell) then return cell end
+					break
+				end
+			end
+		end
+	end
+end
+
 return M
